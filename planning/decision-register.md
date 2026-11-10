@@ -1,0 +1,72 @@
+# UCOEX Decision Register
+
+Source: `cosmy-master-plan-v3.2.md` §3.1–§3.3 (canonical, unmodified). Updated 10 Nov 2026 with the recommended selections supplied by the project lead.
+
+**Status vocabulary**
+- **Recommended — pending formal COSMY approval:** the working position is selected and prefilled in the sign-off pack. It is **not** approved and doesn't count toward any gate until an authorised COSMY representative signs it.
+- **BLOCKED — <party>:** can't be decided without evidence from COSMY, counsel or the CA.
+- **Approved:** signed by an authorised COSMY representative, with the evidence reference recorded. *No item has this status today.*
+
+No value below changes v3.2. Where a selection is worded differently from v3.2, the v3.2 wording governs and the difference is noted.
+
+---
+
+## 1. G0 decisions (prefilled in the G0 sign-off pack, Part B)
+
+| ID | Decision | Selected working position (= v3.2 §3.1) | Gate | Status |
+|---|---|---|---|---|
+| B1 | COSMY as an aggregator | Separate platform org "COSMY Aggregation" with strict internal separation (identities, memberships, permissions, inventory, accounting, reporting). Treated as an internal operating unit of the COSMY contracting entity unless CORP-01 documents a separate legal entity. Its own obligations are `internal`: reported to management, never invoiced, not receivables | G0 | Recommended — pending formal COSMY approval. Legal-entity status: BLOCKED — COSMY (CORP-01, G2) and CA (G2-L2) |
+| B5 | Accrual event | Only on an approved Final Quantity Determination; never because a deadline passed | G0 | Recommended — pending formal COSMY approval |
+| B6 | Provisional accrual | Yes, on min(dispatched, received), the documented undisputed minimum; adjusted or reversed by the final determination | G0 | Recommended — pending formal COSMY approval |
+| B7 (rule) | Quantity tolerance rule | Within tolerance, the buyer's received kg is final; outside it, a quantity dispute opens automatically and follows the documented dispute process | G0 | Recommended — pending formal COSMY approval |
+| B9 (model) | Waiver and write-off authority | Finance maker + independent checker for every waiver and write-off; in-app Director as a third approver when the cumulative **gross** amount of executed waivers and write-offs on the same obligation, including the proposed one, exceeds the threshold; no reversal reduces the gross total; checked atomically on the server; no offline bypass | G0 | Recommended — pending formal COSMY approval. The "gross, no reversal reduces it" reading needs explicit approval (SPEC-09) |
+| B10 | Appeals | Only dispute resolutions are appealable; once per party; within 10 calendar days; decided by an uninvolved, unconflicted Super Admin or Independent Reviewer; not waivable in the pilot | G0 | Recommended — pending formal COSMY approval |
+| B13 | Founding-aggregator exception | Certificate required for all new aggregators except COSMY Aggregation and at most two named founding partners (maker-checker, recorded reasons); certificate due within 60 days after Release B go-live (G3 signature), otherwise system restriction | G0 | Recommended — pending formal COSMY approval. Partner names: BLOCKED — COSMY input |
+| B16 | Team and release plan | Release A planned for 3 developers + 1 QA; a smaller team extends the schedule; no P0 control removed | G0 | Recommended — pending formal COSMY approval. Actual staffing: BLOCKED — COSMY input (G0 evidence) |
+| B17 (roles) | Governance roles | Compliance, Finance, Super Admin, Independent Reviewer, plus Director for B9 actions; one person can't hold two approval positions on the same action | G0 | Recommended — pending formal COSMY approval. Names: BLOCKED — COSMY input (CORP-03) |
+| B18 | Generators selling directly to buyers | No (prohibited) in the pilot | G0 | Recommended — pending formal COSMY approval |
+| B23 | Hosting | One cloud provider, Mumbai region, for web, API, workers, database, private files, backups and DR copies; global CDN for static non-personal assets only after counsel confirms in writing | G0 | Recommended — pending formal COSMY approval. Provider: BLOCKED — technical owner (CORP-04 verification) |
+| B24 | Deal claim window | 7 calendar days from receipt; early waiver only when both party owners waive on the current determination | G0 | Recommended — pending formal COSMY approval |
+| B25 | Collection claim window | 7 calendar days from the generator's confirmation; no early waiver | G0 | Recommended — pending formal COSMY approval |
+| B27 | Completion vs settlement | Decouple: operational completion doesn't wait for offline settlement confirmation (`completion_requires_settlement = false`) | G0 | Recommended — pending formal COSMY approval |
+| P-06 | Aggregator treatment notice window | 5 days | G0 | Recommended — pending formal COSMY approval |
+| P-07 | Admin action escalation / expiry | Escalate after 48 hours; expire 7 days after escalation; `external_review_required` never expires | G0 | Recommended — pending formal COSMY approval |
+
+**Values mentioned with G0 decisions but gated later.** The selections for B7 ("retain 0.5%") and B9 ("above ₹25,000") include values that v3.2 gates at **G2**. They are recorded as recommended G2 values in section 2, so signing G0 approves the rule and model only, not the amounts.
+
+## 2. G1, G2 and G3 decisions (not part of G0; shown for completeness)
+
+| ID | Decision | v3.2 position | Gate | Status |
+|---|---|---|---|---|
+| B2 | Commission rates | Buyer 100 bps, seller 100 bps, no minimum; 90-day review | G2 | Recommended — commercial validation pending |
+| B3 | Commission base | Final determined kg × agreed price, excluding GST | G2 | Recommended — BLOCKED — CA for invoice and tax treatment |
+| B4 | Commission on collections | No in the pilot | G2 | Recommended |
+| B7 (value) | Tolerance | 0.5% (configurable) | G2 | Recommended |
+| B8 | Invoicing and credit terms | Due 15 days after issue; restriction at 30 days overdue | G2 | Recommended — BLOCKED — CA approval |
+| B9 (amount) | Director threshold | ₹25,000 (`b9_director_threshold_paise`) | G2 | Recommended |
+| B11 | Course price and tax | ₹4,999; tax treatment per the CA | G3 | Price recommended — BLOCKED — CA (G3-L2) |
+| B12 | Course refund policy | Full refund before first access less a disclosed lawful deduction; policy-based partial refunds after; none after completion | G3 | Architecture recommended — BLOCKED — counsel (G3-L1) |
+| B14 | Aggregator checklist | PAN; GSTIN where applicable; registration; FSSAI and permits where applicable; storage and scale evidence | G2 | Provisional — BLOCKED — counsel |
+| B15 | Buyer checklist | PAN; GSTIN where applicable; registration; facility; consents; intended use; declarations | G2 | Provisional — BLOCKED — counsel |
+| B17 (names) | Named staff | — | G2 | BLOCKED — COSMY input (CORP-03) |
+| B19 | Late-cancellation fee | None; reason, actor, time and stage recorded | G2 | Recommended |
+| B20 | Contact reveal | Only after both owners accept the same current version and hash; every reveal and view logged | G1 | Recommended |
+| B21 | Gateway and merchant entity | Razorpay, Academy-only scope; start activation now | G3 | Recommended — BLOCKED — COSMY input (entity, activation) |
+| B22 | Data retention | 8 years financial/deal; KYC relationship + 8 years; photos 3 years; sessions 90 days; request logs 180 days | G1 | Recommended — counsel and CA validation |
+| B26 | Commission invoicing entity | The contracting COSMY entity with verified name, PAN, GSTIN, bank account | G2 | BLOCKED — COSMY input (CORP-01) and CA |
+
+## 3. Operating parameters P-01 to P-17
+
+All values are as in v3.2 §3.3, stored as versioned settings. P-06 and P-07 are G0 (section 1). P-01 to P-05, P-08 to P-12 and P-15 to P-17 are G2; P-13 and P-14 are G3. All are **Recommended**; P-10 `require` mode is **BLOCKED — CA** (the system runs in `alert` mode until then).
+
+## 4. Corporate, legal and tax evidence (never prefilled)
+
+| ID | Evidence | Owner | Gate | Status |
+|---|---|---|---|---|
+| CORP-01 | Legal entity details; whether COSMY Aggregation is a separate entity | COSMY + CA | G2 | Outstanding |
+| CORP-02 | Conflict-of-interest policy | COSMY + counsel | G0 draft / G2 final | **Outstanding (G0)** |
+| CORP-03 | Decision owner and role holders | COSMY | G0 roles / G2 names | **Outstanding (G0)** |
+| CORP-04 | Hosting provider verification (two providers evaluated against the same checklist) / contract | Technical owner + counsel | G0 verification / G1 contract | **Outstanding (G0)** |
+| B16 evidence | Confirmed developers and QA | COSMY | G0 | **Outstanding (G0)** |
+| G1-L, G2-L1, G2-L2, G2-L3, G3-L1, G3-L2 | Counsel and CA confirmations | Counsel / CA | G1–G3 | Outstanding |
+| Baseline approval | Formal approval of v3.2 by authorised COSMY representatives | COSMY | G0 | **Outstanding (G0)** |

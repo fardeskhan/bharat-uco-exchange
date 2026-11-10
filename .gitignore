@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+database/generated/
+*.log
+.DS_Store
+.vscode/
+.idea/

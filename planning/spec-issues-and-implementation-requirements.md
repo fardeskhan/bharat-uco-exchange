@@ -1,0 +1,71 @@
+# v3.2 Specification Issue Register and Implementation-Level Requirements
+
+Prepared 10 Nov 2026 after a full read of `cosmy-master-plan-v3.2.md` (§0–§22.7). Updated the same day with the project lead's recommended resolutions.
+
+**The canonical v3.2 file is not edited.** Every resolution here is an implementation reading or a proposed wording fix for the next baseline revision. Where a resolution would change a business rule, a financial treatment or a legal obligation, it is marked **Explicit COSMY review required** and isn't built until approved.
+
+**Status vocabulary:** *Recommended — pending formal COSMY approval* (selected, prefilled in the G0 pack Part D, not approved) · *Proposed — awaiting review* (my proposal; not yet selected) · *Approved* (signed; none today).
+
+---
+
+## Part 1. Specification issue register (SPEC-01 to SPEC-11)
+
+| ID | Where in v3.2 | Issue | Resolution | Impact | Changes a business, financial or legal rule? | Owner | Needed by | Status |
+|---|---|---|---|---|---|---|---|---|
+| SPEC-01 | §15.1 e-way bill row; §4.3 step 4 | Text says dispatch "requires" an e-way bill number, contradicting P-10 / §11.13 / §13.8 / EWB-01 (`alert` default) | `eway_bill_mode = alert`: dispatch is never blocked; missing number above the threshold sets `eway_bill_missing_at`, stamps the mode, queues Compliance. `require` only after the CA confirms (G2-L3). §15.1 and §4.3 wording to be fixed in the next baseline revision | dealpass (dispatch), worker queue | No. Follows P-10 as already written | COSMY decision owner (approval); CA (G2-L3 for `require`) | G0 | Recommended — pending formal COSMY approval |
+| SPEC-02 | §16.9 jobs | `founding-exception-deadline` and `founding-certificate-due` duplicate each other | Implement only `founding-certificate-due` (the name used in §11.3 and §12) | worker, aggregator-onboarding | No (editorial) | Delivery lead | Before M1 | Proposed — awaiting review (consistent with v3.2) |
+| SPEC-03 | §13.1 common errors; S-01 | Unclear whether another org's resource returns 403 or 404 | Return **404 NOT_FOUND** for any org-owned resource outside the caller's scope, whether or not it exists; 403 only when the caller can see the resource but lacks the permission | platform policy guard, all modules, cross-tenant sweep | No | COSMY decision owner (approval) | G0 | Recommended — pending formal COSMY approval |
+| SPEC-04 | §12 `commission_entry_coverage`; §9.8 | Coverage may point at an "invoice cancellation" that has no table | Add append-only `commission_invoice_cancellations` (invoice_id UNIQUE, admin_action_id, cancellation_ref, reason, at) with an audit event; it is the coverage target for `invoice_gst_reversal`. The original invoice and its lines are never deleted or edited; the invoice only moves to `cancelled` | commission schema, FIN-13–FIN-15 | No (schema addition; the CA still confirms cancellation vs credit note under G2-L2) | COSMY decision owner (approval); CA (treatment, G2) | Before M5 | Recommended — pending formal COSMY approval |
+| SPEC-05 | §19.3 days 1–3; §19.5 | Schedule puts repository work and "staging live" before G0 on day 3; says "v3" | Day 1 begins only after G0 is signed. No repository, scaffolding or code before then. Staging exists only after CORP-04 verification, with synthetic data until G1. "v3" reads as v3.2 | delivery plan, schedule | No | COSMY decision owner | G0 | Recommended — pending formal COSMY approval |
+| SPEC-06 | §19.1, §14.9 vs §9.10, §11.15, FIN-03/24/25/26, MC-08 | Write-offs are P1, but their schema and tests sit in Release A sets | Write-off functionality (endpoints and UI) stays **P1 within Release A**, exited by FIN-03, FIN-24–FIN-26. The schema (`commission_line_writeoffs`, entry types) and the B9 Director cumulative control are built in M5 so the control is consistent across waivers and write-offs. Until write-offs ship, nothing can be written off | commission, admin | No (matches v3.2 §19.1) | COSMY decision owner | Before M5 | Recommended — pending formal COSMY approval |
+| SPEC-07 | §5.3 Director row; §21 go-live checklist | "If B9 is in-app" still reads as optional, though B9 makes the Director in-app | Treat the Director as a mandatory in-app role; fix wording in the next revision | admin, roles seed | No (follows B9) | Delivery lead | Informational | Proposed — awaiting review (consistent with v3.2) |
+| SPEC-08 | §11.13 flags list | `eway_bill_missing_at` exists in §12 and P-10 but isn't in the §11.13 flags list | Add it to the DealPass lifecycle definition as a flag, not a state | packages/shared lifecycles | No (editorial) | Delivery lead | Before M4 | Proposed — awaiting review (consistent with v3.2) |
+| SPEC-09 | §5.4 B9 note; §22.6 | "Gross; a write-off reversal doesn't reduce it" is marked as the author's interpretation | Gross total = Σ executed waivers + Σ executed write-offs (kind `apply`) + the proposed amount; **no reversal of any kind reduces it**. Waivers, write-offs and reversals stay separate records; the net balance is the ledger | commission, admin, MC-08, IMPL-01 | **Yes, financial control.** Explicit COSMY review required | COSMY decision owner | G0 (B9 model) | Recommended — pending formal COSMY approval (**explicit review required**) |
+| SPEC-10 | `ucoex-development-plan.md` §1 (DEV-001) | Earlier plan proposed starting Milestone 0 before G0 | **DEV-001 withdrawn.** No code, migrations or scaffolding before formal approval and recorded G0 evidence | delivery plan | No | COSMY decision owner | Now | Recommended — pending formal COSMY approval (withdrawal already in effect) |
+| SPEC-11 | Master prompt §6 vs v3.2 §16.1 | Prompt's sample folders (`apps/workers`, `database/`, `packages/validation`, `packages/contracts`) vs v3.2 (worker = same codebase, Prisma, `packages/shared`) | Keep v3.2 architecture; map the prompt's folders onto it: `apps/worker` is a thin entry importing API modules; migrations under `database/` via Prisma schema path (see `architecture.md` §2) | repository layout | No | Delivery lead | Repository setup (after G0) | Proposed — awaiting review (consistent with v3.2) |
+
+### Found during build (Day 1, 10 Nov 2026)
+
+| ID | Where in v3.2 | Issue | Resolution implemented | Changes a business, financial or legal rule? | Status |
+|---|---|---|---|---|---|
+| SPEC-12 | §13.2 `POST /auth/register` | The row says "→ 201 `{user_id}`" and also "Generic response if the email already exists". Returning a user_id only for new emails would reveal which emails are registered | 201 with a generic message and no user_id, identical for new and existing emails; the existing owner gets an "account exists" email (F-01) | No | Implemented — pending COSMY acknowledgement |
+| SPEC-13 | §12 `organizations` PAN partial unique | The index exempts COSMY's operator and internal orgs, so at the DB level one outside org could reuse COSMY's PAN | Kept the index exactly as specified, and added a service-level check: a participant org's PAN may not match **any** active org, including COSMY's. Tested through the API | No (closes a bypass; enforces "not a general PAN bypass") | Implemented — pending COSMY acknowledgement |
+| IMPL-04 | §16.5 tokens; §14 TM-T13 | v3.2 requires single-use hashed tokens (email verification, password reset, MFA challenge) and a Postgres-backed rate-limit store, but §12 has no tables for them | Implementation tables `user_tokens` and `rate_limit_buckets` | No | Implemented |
+| IMPL-05 | §16.5 "2FA-verified session" | `user_sessions` has no column recording that the session passed TOTP | Added `user_sessions.mfa_verified_at`. Enrolling TOTP does not upgrade the current session; staff must sign in again with the code | No | Implemented |
+| IMPL-06 | §13.3 members | Invitations exist, but there's no endpoint to accept one | Added `POST /orgs/invitations/accept {token}`; the invitation is bound to the invited email and expires after 7 days (F-03) | No | Implemented |
+| IMPL-07 | §16.1, `ucoex-development-plan.md` | Node 20 LTS named; Node 24 installed locally | CI uses Node 22; local Node 24. `engines` allows ≥20 | No | Implemented |
+
+**Summary.** Six items (SPEC-01, 03, 04, 05, 06, 10) carry recommended resolutions and are prefilled in the G0 pack Part D. SPEC-09 is also in Part D because it is the B9 model, and it is the one item that needs explicit review as a financial control. SPEC-02, 07, 08 and 11 are editorial or structural, consistent with v3.2, and need only acknowledgement.
+
+---
+
+## Part 2. Implementation-level requirements (not baseline changes)
+
+### IMPL-01. Immutable Director approval audit fields (master prompt §8.3)
+
+**Requirement.** Every executed waiver or write-off admin action stores two immutable values, captured at the moment of execution:
+
+| Column (on `admin_actions`) | Type | Value |
+|---|---|---|
+| `gross_total_tested` | BIGINT (paise), nullable | Σ executed waivers + Σ executed write-offs (kind `apply`) on the obligation, plus this action's amount, computed under the obligation lock |
+| `threshold_applied` | BIGINT (paise), nullable | The `b9_director_threshold_paise` version in force at execution time (from `system_settings_versions`) |
+
+**Rules**
+1. Written in the same transaction that executes the action, after `SELECT … FOR UPDATE` on the obligation (§5.4).
+2. Written for **every** executed waiver or write-off, not only those above the threshold, so an audit shows why a Director was or wasn't required. `director_id` is non-null exactly when `gross_total_tested > threshold_applied`.
+3. Write-once: a trigger rejects any UPDATE that changes either column once set (same mechanism as `executed_at`, D4).
+4. `CHECK((gross_total_tested IS NULL) = (threshold_applied IS NULL))`.
+5. `CHECK(director_id IS NULL OR (gross_total_tested IS NOT NULL AND gross_total_tested > threshold_applied))`.
+6. The gross total never decreases because of a waiver reversal, write-off reversal, credit note or payment (SPEC-09).
+7. Waivers, write-offs and reversals stay separate records. The net balance is the ledger (LB), kept apart from the gross approval total.
+8. The values are available for audit without reconstructing history from current balances.
+
+**Tests (implementation-level IDs).** `IMPL-01-T1` (below-threshold waiver: both fields written, director null); `IMPL-01-T2` (above-threshold waiver: fields written, Director required and recorded); `IMPL-01-T3` (UPDATE of either field rejected); `IMPL-01-T4` (write-off, write-off reversal, new write-off: gross total still includes the reversed write-off). These extend MC-04 and MC-08.
+
+**Baseline status.** Specification-level requirement, as the master prompt directs. Canonical §12 is not edited. Built in M0 (schema, trigger) and M5 (computation).
+
+### IMPL-02. Gate evidence before the system exists
+Until `release_gate_signoffs` exists, `planning/gate-register.md` is the evidence record. After M0, each recorded gate is entered into the table with the same evidence references.
+
+### IMPL-03. Test ID convention
+Canonical v3.2 IDs (214) are used unchanged. Implementation-requirement tests use the `IMPL-nn-Tn` prefix.
