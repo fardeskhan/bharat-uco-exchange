@@ -88,7 +88,11 @@ export default function Dashboard() {
             {me.organizations.map((o) => (
               <li key={o.org_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <span><strong>{o.legal_name}</strong> <span className="muted text-sm">· {o.org_type} · {o.role.replace('org_', '')}</span></span>
-                <span className="chip">{STATUS_LABEL[o.verification_status] ?? o.verification_status}</span>
+                <span className="flex items-center gap-2">
+                  {o.org_type !== 'buyer' && o.verification_status === 'verified' &&
+                    <a className="text-sm underline" href={`/collections?org=${o.org_id}`}>Collections</a>}
+                  <span className="chip">{STATUS_LABEL[o.verification_status] ?? o.verification_status}</span>
+                </span>
               </li>
             ))}
           </ul>

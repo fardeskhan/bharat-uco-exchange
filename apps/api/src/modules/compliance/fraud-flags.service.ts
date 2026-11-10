@@ -1,5 +1,4 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, Post, Query } from '@nestjs/common';
-import type { Prisma } from '@ucoex/database';
 import { z } from 'zod';
 import { AuditService } from '../../platform/audit.service';
 import { Auth, Req, Staff } from '../../platform/decorators';
@@ -8,14 +7,9 @@ import { PrismaService, Tx } from '../../platform/prisma.service';
 import type { AppRequest, AuthContext } from '../../platform/request';
 import { parseBody, zUuid } from '../../platform/validation';
 
-export interface FlagInput {
-  ruleCode: string;
-  severity: 'low' | 'medium' | 'high';
-  resourceType: string;
-  resourceId: string | null;
-  orgId: string | null;
-  details?: Record<string, unknown>;
-}
+import { FlagInput, raiseFlag } from '../../platform/flag-writer';
+
+export type { FlagInput };
 
 /**
  * Fraud flags (v3.2 §10.2, §12): information for reviewers, never automatic decisions.
@@ -25,14 +19,8 @@ export interface FlagInput {
 export class FraudFlagsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
-  async raise(tx: Tx, f: FlagInput, req?: AppRequest): Promise<string> {
-    const open = await tx.fraudFlag.findFirst({ where: { ruleCode: f.ruleCode, resourceType: f.resourceType, resourceId: f.resourceId, status: 'open' } });
-    if (open) return open.id;
-    const row = await tx.fraudFlag.create({ data: { ruleCode: f.ruleCode, severity: f.severity, resourceType: f.resourceType,
-      resourceId: f.resourceId, orgId: f.orgId, details: (f.details ?? {}) as Prisma.InputJsonValue } });
-    await this.audit.write(tx, { action: 'fraud_flag.raised', resourceType: 'fraud_flag', resourceId: row.id,
-      after: { rule_code: f.ruleCode, severity: f.severity, resource_type: f.resourceType, resource_id: f.resourceId } }, req);
-    return row.id;
+  raise(tx: Tx, f: FlagInput, req?: AppRequest): Promise<string> {
+    return raiseFlag(tx, this.audit, f, req);
   }
 
   async openFor(orgId: string, ruleCodes: string[], db: Tx | PrismaService = this.prisma) {

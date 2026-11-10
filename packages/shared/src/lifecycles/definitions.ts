@@ -79,4 +79,43 @@ export const CAPABILITY_LIFECYCLE = defineLifecycle({
   ],
 });
 
-export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE];
+// §11.10 Collection request (collection_requests.status). Flag: confirmation_overdue_at (never a status).
+export const COLLECTION_LIFECYCLE = defineLifecycle({
+  entity: 'collection',
+  table: 'collection_requests',
+  column: 'status',
+  states: ['requested', 'accepted', 'scheduled', 'in_progress', 'collected', 'confirmed', 'disputed', 'voided', 'cancelled', 'no_show'] as const,
+  transitions: [
+    { event: 'route', from: ['requested'], to: 'requested', actor: 'Aggregator (decline) / COSMY dispatch', audit: 'collection.routed' },
+    { event: 'accept', from: ['requested'], to: 'accepted', actor: 'Routed aggregator', audit: 'collection.accepted' },
+    { event: 'schedule', from: ['accepted', 'no_show'], to: 'scheduled', actor: 'Aggregator', audit: 'collection.scheduled' },
+    { event: 'reassign', from: ['scheduled'], to: 'scheduled', actor: 'Aggregator', audit: 'collection.reassigned' },
+    { event: 'start', from: ['scheduled'], to: 'in_progress', actor: 'Assigned agent', audit: 'collection.started' },
+    { event: 'submit_record', from: ['in_progress'], to: 'collected', actor: 'Assigned agent / aggregator owner', audit: 'collection.record_submitted' },
+    { event: 'confirm', from: ['collected'], to: 'confirmed', actor: 'Generator', audit: 'collection.confirmed' },
+    { event: 'dispute', from: ['collected'], to: 'disputed', actor: 'Generator', audit: 'collection.disputed' },
+    { event: 'dispute_after_confirmation', from: ['confirmed'], to: 'disputed', actor: 'Generator or aggregator (within B25)', audit: 'collection.disputed_after_confirmation' },
+    { event: 'resolve', from: ['disputed'], to: 'confirmed', actor: 'Dispute resolution (maker-checker)', audit: 'collection.dispute_resolved' },
+    { event: 'void', from: ['disputed'], to: 'voided', actor: 'Dispute resolution (maker-checker)', audit: 'collection.voided' },
+    { event: 'cancel', from: ['requested', 'accepted', 'scheduled'], to: 'cancelled', actor: 'Generator or aggregator', audit: 'collection.cancelled' },
+    { event: 'no_show', from: ['scheduled', 'in_progress'], to: 'no_show', actor: 'Agent', audit: 'collection.no_show' },
+  ],
+});
+
+// §11.14 Offline settlement record (offline_settlement_records.status). Category B: COSMY never processes these funds.
+export const SETTLEMENT_LIFECYCLE = defineLifecycle({
+  entity: 'settlement',
+  table: 'offline_settlement_records',
+  column: 'status',
+  states: ['reported', 'confirmed', 'contested', 'voided'] as const,
+  transitions: [
+    { event: 'confirm', from: ['reported'], to: 'confirmed', actor: 'Counterparty', audit: 'settlement.confirmed' },
+    { event: 'contest', from: ['reported'], to: 'contested', actor: 'Counterparty', audit: 'settlement.contested' },
+    { event: 'resolve_confirm', from: ['contested'], to: 'confirmed', actor: 'Dispute resolution', audit: 'settlement.resolved' },
+    { event: 'resolve_void', from: ['contested'], to: 'voided', actor: 'Dispute resolution', audit: 'settlement.resolved' },
+    { event: 'withdraw', from: ['reported'], to: 'voided', actor: 'Reporter', audit: 'settlement.withdrawn' },
+  ],
+});
+
+export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE,
+  COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE];

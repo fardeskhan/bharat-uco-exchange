@@ -31,6 +31,16 @@ export function gramsToKg(grams: bigint): string {
   return neg ? `-${s}` : s;
 }
 
+/**
+ * Litres → kg with a recorded density (§0.2, P-12): kg = litres × density, exact to 3 decimals (round half up).
+ * litres and density are decimal strings with ≤3 decimals; result is a NUMERIC(14,3) kg string.
+ */
+export function litresToKg(litres: string, densityKgPerL: string): string {
+  const ml = kgToGrams(litres); // same 3-decimal scaling: 1 L = 1000 mL
+  const dens = kgToGrams(densityKgPerL); // density × 1000
+  return gramsToKg(divRoundHalfUp(ml * dens, 1000n));
+}
+
 /** base_paise = round_half_up(final_qty_kg × price_paise_per_kg)  (§9.3) */
 export function basePaise(qtyKg: string, pricePaisePerKg: bigint): bigint {
   return divRoundHalfUp(kgToGrams(qtyKg) * pricePaisePerKg, 1000n);

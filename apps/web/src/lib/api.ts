@@ -35,6 +35,17 @@ export async function refresh(): Promise<boolean> {
   return true;
 }
 
+/** Authenticated download (e.g. CSV exports): same auth and refresh as api(), returns the body as a Blob. */
+export async function apiBlob(path: string, init: RequestInit & { orgId?: string } = {}): Promise<Blob> {
+  let res = await raw(path, init);
+  if (res.status === 401 && (await refresh())) res = await raw(path, init);
+  if (!res.ok) {
+    const e = (await res.json().catch(() => null))?.error ?? {};
+    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id);
+  }
+  return res.blob();
+}
+
 export async function api<T>(path: string, init: RequestInit & { orgId?: string; idempotent?: boolean } = {}): Promise<T> {
   let res = await raw(path, init);
   if (res.status === 401 && !path.startsWith('/auth/') && (await refresh())) res = await raw(path, init);

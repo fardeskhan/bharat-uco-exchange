@@ -45,7 +45,7 @@ Priority: P0 unless marked. Release A = Operational Pilot, Release B = Academy P
 | **academy** | B | §4.5, §8.1, §8.2, §8.4, §11.6–§11.9, P-13 | academy_* tables | §13.4 | `academy:manage`, `academy:enrollment`, `academy:certificate` | §11.6–§11.9 | F-04–F-08, S-13–S-15, A-04, A-05 | academy-payments (read) |
 | **academy-payments** | B | §7.2, §8.4, §8.5, §11.4, §11.5, §11.17, B11, B12, B21 | course_payment_orders, course_payment_transactions, course_payment_status_events 🔒, course_payment_refunds, gateway_webhook_events | §13.4 checkout/verify/webhook; `/admin/academy/*` | `finance:payments`, `finance:refund` | §11.4, §11.5, §11.17 | S-05–S-08, A-01–A-03, M-03, M-09, REF-01–REF-10, TXN-01, TXN-02, ACR-01, ACR-02 | **only module allowed to import the gateway SDK** |
 
-## 2a. Implementation status (updated end of M0, 10 Nov 2026)
+## 2a. Implementation status (updated end of M2, 10 Nov 2026)
 
 | Module / concern | Status | Evidence |
 |---|---|---|
@@ -63,6 +63,9 @@ Priority: P0 unless marked. Release A = Operational Pilot, Release B = Academy P
 | organizations: documents, agreement, submission, verification decisions, revocation, expiry job, checklists, internal-unit flag | Done (M1) | `test/verification.test.ts` |
 | compliance: fraud flags (duplicate identity, duplicate file hash) | Done (M1) | `test/verification.test.ts`, `test/files.test.ts` |
 | aggregator-onboarding: founding exception (B13), applications (§11.3), capability grants, B13 job | Done for Release A (certificate basis in Release B) | `test/onboarding.test.ts` |
+| collections: request, routing/decline/dispatch, accept, schedule/reassign, start, no-show, cancel, records + evidence, anomaly flags, aggregator review, generator confirmation, B25, ordinary supersede, dispute opening, disposal CSV, P-02 reminder job | Done (M2). Lot receipt (C-02, COL-04/05) is M3; dispute resolution, voids and dispute-resolution corrections are M6 | `test/collections.test.ts`, `test/sweep.test.ts` |
+| settlements: collection-context report / confirm / contest / withdraw, duplicate-reference flag, TM-D7 stale flag | Done (M2) for the collection context; deal context arrives with DealPass (M4) | `test/collections.test.ts` |
+| platform: jobs | 5 queues (M2 added `collection-confirmation-reminder`, `settlement-one-sided-flag`) | worker boot check, `test/collections.test.ts` |
 
 ## 3. Cross-module invariants (owner → checked by)
 

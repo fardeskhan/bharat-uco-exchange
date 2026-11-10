@@ -93,7 +93,9 @@ describe('Authorization sweep over every API route', () => {
     const victim = await newUser(ctx, 'victim2');
     const attacker = await newUser(ctx, 'attacker2');
     const orgA = await createOrg(ctx, victim, 'generator');
-    const headerScoped = routes.filter((r) => r.path.startsWith('/api/v1/files') || r.path.startsWith('/api/v1/aggregator-applications'));
+    const headerScoped = routes.filter((r) => ['/api/v1/files', '/api/v1/aggregator-applications', '/api/v1/collections', '/api/v1/settlements']
+      .some((p) => r.path.startsWith(p)));
+    expect(headerScoped.filter((r) => r.path.startsWith('/api/v1/collections')).length).toBeGreaterThan(10);
     expect(headerScoped.length).toBeGreaterThan(0);
     for (const r of headerScoped) {
       const res = await call(r.method, fill(r.path, orgA.id)).set(bearer(attacker)).set('X-Org-Id', orgA.id);

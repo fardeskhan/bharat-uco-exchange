@@ -5,7 +5,9 @@ import { JOB_QUEUES, JOB_SCHEDULES, JobQueue } from '@ucoex/shared';
 import { AppModule } from './app.module';
 import { AdminActionsService } from './modules/admin/actions/admin-actions.service';
 import { FoundingCertificateJob } from './modules/aggregator-onboarding/onboarding.controllers';
+import { CollectionsService } from './modules/collections/collections.service';
 import { VerificationService } from './modules/organizations/verification.service';
+import { SettlementsService } from './modules/settlements/settlements.service';
 import { loadConfig } from './platform/config';
 import { JobsService } from './platform/jobs.service';
 
@@ -21,6 +23,8 @@ async function main(): Promise<void> {
     'admin-action-escalation': () => app.get(AdminActionsService).runEscalation(new Date()),
     'document-expiry-check': () => app.get(VerificationService).runDocumentExpiry(new Date()),
     'founding-certificate-due': () => app.get(FoundingCertificateJob).run(new Date()),
+    'collection-confirmation-reminder': () => app.get(CollectionsService).runConfirmationReminders(new Date()),
+    'settlement-one-sided-flag': () => app.get(SettlementsService).flagStaleOneSided(new Date()),
   };
 
   for (const queue of JOB_QUEUES) {

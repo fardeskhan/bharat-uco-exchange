@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { basePaise, calcCommission, divRoundHalfUp, formatInr, gramsToKg, kgToGrams } from './money';
+import { basePaise, calcCommission, divRoundHalfUp, formatInr, gramsToKg, kgToGrams, litresToKg } from './money';
 
 describe('money (v3.2 §9.3, tests M-01, M-02, M-11)', () => {
   it('M-01: base ₹1,23,456.78, buyer 150 bps, seller 200 bps', () => {
@@ -39,6 +39,13 @@ describe('money (v3.2 §9.3, tests M-01, M-02, M-11)', () => {
     expect(gramsToKg(998125n)).toBe('998.125');
     expect(basePaise('998', 4500n)).toBe(4491000n);
     expect(basePaise('0.001', 4500n)).toBe(5n); // 4.5 → 5
+  });
+
+  it('litres → kg with a recorded density, exact to 3 decimals (P-12)', () => {
+    expect(litresToKg('100', '0.920')).toBe('92.000');
+    expect(litresToKg('36.5', '0.920')).toBe('33.580');
+    expect(litresToKg('0.001', '0.920')).toBe('0.001'); // 0.00092 → 0.001 (half up)
+    expect(() => litresToKg('1.2345', '0.920')).toThrow();
   });
 
   it('divRoundHalfUp handles negatives symmetrically', () => {

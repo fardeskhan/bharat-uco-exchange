@@ -192,15 +192,17 @@ model Organization {
   createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  members          OrganizationMember[]
-  sites            Site[]
-  generator        Generator?
-  aggregator       Aggregator?
-  buyer            Buyer?
-  documents        Document[]
-  verifications    OrganizationVerification[]
-  applications     AggregatorApplication[]
-  capabilityGrants OrgCapabilityGrant[]
+  members            OrganizationMember[]
+  sites              Site[]
+  generator          Generator?
+  aggregator         Aggregator?
+  buyer              Buyer?
+  documents          Document[]
+  verifications      OrganizationVerification[]
+  applications       AggregatorApplication[]
+  capabilityGrants   OrgCapabilityGrant[]
+  collectionRequests CollectionRequest[]        @relation("collection_generator")
+  routedCollections  CollectionRequest[]        @relation("collection_aggregator")
 
   @@index([orgType, verificationStatus])
   @@index([pincode])
@@ -246,7 +248,8 @@ model Site {
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  org Organization @relation(fields: [orgId], references: [id])
+  org                Organization        @relation(fields: [orgId], references: [id])
+  collectionRequests CollectionRequest[]
 
   @@index([orgId])
   @@index([pincode])
@@ -417,7 +420,8 @@ model File {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  documents Document[]
+  documents          Document[]
+  collectionEvidence CollectionEvidence[]
 
   @@index([sha256])
   @@index([orgId])
@@ -565,6 +569,228 @@ model OrgCapabilityGrant {
 
   @@index([orgId, at])
   @@map("org_capability_grants")
+}
+
+// ───────────────────────────── Collections (M2, §10, §11.10, §12) ─────────────────────────────
+
+model CollectionRequest {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  generatorOrgId        String    @map("generator_org_id") @db.Uuid
+  siteId                String    @map("site_id") @db.Uuid
+  estQty                Decimal   @map("est_qty") @db.Decimal(14, 3)
+  unit                  String
+  estQtyKg              Decimal   @map("est_qty_kg") @db.Decimal(14, 3)
+  densityKgPerL         Decimal?  @map("density_kg_per_l") @db.Decimal(6, 3)
+  ucoType               String    @map("uco_type")
+  preferredDate         DateTime  @map("preferred_date") @db.Date
+  window                String?
+  instructions          String?
+  aggregatorOrgId       String?   @map("aggregator_org_id") @db.Uuid
+  status                String    @default("requested")
+  statusBeforeDispute   String?   @map("status_before_dispute")
+  confirmationOverdueAt DateTime? @map("confirmation_overdue_at") @db.Timestamptz(6)
+  cancelledReason       String?   @map("cancelled_reason")
+  confirmedAt           DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  claimWindowEndsAt     DateTime? @map("claim_window_ends_at") @db.Timestamptz(6)
+  createdBy             String    @map("created_by") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  generatorOrg  Organization             @relation("collection_generator", fields: [generatorOrgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  site          Site                     @relation(fields: [siteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  aggregatorOrg Organization?            @relation("collection_aggregator", fields: [aggregatorOrgId], references: [id], map: "collection_requests_aggregator_fkey", onDelete: NoAction, onUpdate: NoAction)
+  routes        CollectionRequestRoute[]
+  assignments   CollectionAssignment[]
+  records       CollectionRecord[]
+
+  @@index([aggregatorOrgId, status])
+  @@index([generatorOrgId, status])
+  @@index([preferredDate])
+  @@map("collection_requests")
+}
+
+model CollectionRequestRoute {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  requestId       String   @map("request_id") @db.Uuid
+  aggregatorOrgId String?  @map("aggregator_org_id") @db.Uuid
+  action          String
+  actorId         String?  @map("actor_id") @db.Uuid
+  reason          String?
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  request CollectionRequest @relation(fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([requestId])
+  @@map("collection_request_routes")
+}
+
+model CollectionAssignment {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  requestId      String    @map("request_id") @db.Uuid
+  agentUserId    String    @map("agent_user_id") @db.Uuid
+  vehicleNo      String?   @map("vehicle_no")
+  scheduledStart DateTime  @map("scheduled_start") @db.Timestamptz(6)
+  scheduledEnd   DateTime  @map("scheduled_end") @db.Timestamptz(6)
+  status         String    @default("active")
+  assignedBy     String    @map("assigned_by") @db.Uuid
+  replacedById   String?   @map("replaced_by_id") @db.Uuid
+  note           String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  request CollectionRequest  @relation(fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  records CollectionRecord[]
+
+  @@index([agentUserId, status])
+  @@map("collection_assignments")
+}
+
+model CollectionRecord {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  assignmentId       String    @map("assignment_id") @db.Uuid
+  requestId          String    @map("request_id") @db.Uuid
+  qtyKg              Decimal   @map("qty_kg") @db.Decimal(14, 3)
+  qtyL               Decimal?  @map("qty_l") @db.Decimal(14, 3)
+  density            Decimal?  @db.Decimal(6, 3)
+  densitySource      String?   @map("density_source")
+  densityRef         String?   @map("density_ref")
+  measurementMethod  String    @map("measurement_method")
+  scaleRef           String?   @map("scale_ref")
+  scaleStampingRef   String?   @map("scale_stamping_ref")
+  quality            Json?
+  contamination      Boolean   @default(false)
+  lat                Decimal?  @db.Decimal(9, 6)
+  lng                Decimal?  @db.Decimal(9, 6)
+  gpsAccuracyM       Int?      @map("gps_accuracy_m")
+  clientSubmittedAt  DateTime? @map("client_submitted_at") @db.Timestamptz(6)
+  serverReceivedAt   DateTime  @default(now()) @map("server_received_at") @db.Timestamptz(6)
+  agentUserId        String    @map("agent_user_id") @db.Uuid
+  supersedesId       String?   @unique @map("supersedes_id") @db.Uuid
+  supersedeReason    String?   @map("supersede_reason")
+  correctionKind     String?   @map("correction_kind")
+  createdByDisputeId String?   @map("created_by_dispute_id") @db.Uuid
+  adminActionId      String?   @map("admin_action_id") @db.Uuid
+  evidenceRefs       String[]  @default([]) @map("evidence_refs") @db.Uuid
+  idempotencyKey     String?   @unique @map("idempotency_key")
+  submittedBy        String    @map("submitted_by") @db.Uuid
+
+  assignment    CollectionAssignment      @relation(fields: [assignmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  request       CollectionRequest         @relation(fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes    CollectionRecord?         @relation("record_supersedes", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy  CollectionRecord?         @relation("record_supersedes")
+  confirmations CollectionConfirmation[]
+  evidence      CollectionEvidence[]
+  void          CollectionRecordVoid?
+  settlements   OfflineSettlementRecord[]
+
+  @@index([requestId])
+  @@map("collection_records")
+}
+
+model CollectionConfirmation {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  recordId String   @map("record_id") @db.Uuid
+  party    String
+  decision String
+  userId   String   @map("user_id") @db.Uuid
+  note     String?
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  record CollectionRecord @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recordId, party, decision])
+  @@map("collection_confirmations")
+}
+
+model CollectionRecordVoid {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  recordId      String   @unique @map("record_id") @db.Uuid
+  disputeId     String   @map("dispute_id") @db.Uuid
+  adminActionId String   @map("admin_action_id") @db.Uuid
+  reason        String
+  at            DateTime @default(now()) @db.Timestamptz(6)
+
+  record CollectionRecord @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("collection_record_voids")
+}
+
+model CollectionEvidence {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  recordId  String   @map("record_id") @db.Uuid
+  fileId    String   @map("file_id") @db.Uuid
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  record CollectionRecord @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  file   File             @relation(fields: [fileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recordId, fileId], map: "collection_evidence_record_file_key")
+  @@index([fileId])
+  @@map("collection_evidence")
+}
+
+// §12 disputes (M2 creates `open` disputes; the workflow is M6).
+model Dispute {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  subjectType        String    @map("subject_type")
+  subjectId          String    @map("subject_id") @db.Uuid
+  category           String
+  affectsCommission  Boolean   @default(false) @map("affects_commission")
+  affectedSides      String[]  @default([]) @map("affected_sides")
+  raisedByOrgId      String?   @map("raised_by_org_id") @db.Uuid
+  raisedByUserId     String?   @map("raised_by_user_id") @db.Uuid
+  description        String
+  status             String    @default("open")
+  outcome            String?
+  outcomeRationale   String?   @map("outcome_rationale")
+  evidenceRefs       String[]  @default([]) @map("evidence_refs") @db.Uuid
+  slaDueAt           DateTime  @map("sla_due_at") @db.Timestamptz(6)
+  partyResponseDueAt DateTime? @map("party_response_due_at") @db.Timestamptz(6)
+  evidenceDueAt      DateTime? @map("evidence_due_at") @db.Timestamptz(6)
+  evidenceOverdueAt  DateTime? @map("evidence_overdue_at") @db.Timestamptz(6)
+  assignedTo         String?   @map("assigned_to") @db.Uuid
+  adminActionId      String?   @map("admin_action_id") @db.Uuid
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
+  appealDeadline     DateTime? @map("appeal_deadline") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, slaDueAt])
+  @@index([subjectType, subjectId])
+  @@map("disputes")
+}
+
+// §12 offline_settlement_records — Category B. No FK or code path to any gateway table (§7.1).
+model OfflineSettlementRecord {
+  id                         String    @id @default(uuid(7)) @db.Uuid
+  context                    String
+  dealId                     String?   @map("deal_id") @db.Uuid
+  collectionRecordId         String?   @map("collection_record_id") @db.Uuid
+  payerOrgId                 String    @map("payer_org_id") @db.Uuid
+  payeeOrgId                 String    @map("payee_org_id") @db.Uuid
+  reportedAmountPaise        BigInt    @map("reported_amount_paise")
+  currency                   String    @default("INR")
+  method                     String
+  referenceNo                String?   @map("reference_no")
+  settledOn                  DateTime  @map("settled_on") @db.Date
+  reportedByOrgId            String    @map("reported_by_org_id") @db.Uuid
+  reportedByUserId           String    @map("reported_by_user_id") @db.Uuid
+  evidenceFileId             String?   @map("evidence_file_id") @db.Uuid
+  status                     String    @default("reported")
+  counterReportedAmountPaise BigInt?   @map("counter_reported_amount_paise")
+  counterpartyUserId         String?   @map("counterparty_user_id") @db.Uuid
+  counterpartyActedAt        DateTime? @map("counterparty_acted_at") @db.Timestamptz(6)
+  disputeId                  String?   @map("dispute_id") @db.Uuid
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  collectionRecord CollectionRecord? @relation(fields: [collectionRecordId], references: [id], map: "offline_settlement_records_collection_fkey", onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([dealId])
+  @@index([collectionRecordId])
+  @@index([payerOrgId, referenceNo])
+  @@map("offline_settlement_records")
 }
 
 // Registry of append-only (🔒) tables, maintained by ucoex_make_append_only() in migrations. Read-only for the app.
