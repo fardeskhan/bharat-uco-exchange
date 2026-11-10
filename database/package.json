@@ -1,0 +1,23 @@
+{
+  "name": "@ucoex/database",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prisma schema, migrations, SQL functions and synthetic seeds (v3.2 section 12)",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "scripts": {
+    "generate": "prisma generate --schema prisma/schema.prisma",
+    "migrate:dev": "node scripts/with-owner-url.js prisma migrate dev --schema prisma/schema.prisma",
+    "migrate:deploy": "node scripts/with-owner-url.js prisma migrate deploy --schema prisma/schema.prisma",
+    "migrate:reset": "node scripts/with-owner-url.js prisma migrate reset --force --skip-seed --schema prisma/schema.prisma",
+    "build": "prisma generate --schema prisma/schema.prisma",
+    "typecheck": "echo database: no TS sources",
+    "test": "echo database: tested through apps/api integration tests"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.16.0"
+  },
+  "devDependencies": {
+    "prisma": "^6.16.0"
+  }
+}

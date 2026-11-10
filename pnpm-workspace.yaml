@@ -1,0 +1,20 @@
+packages:
+  - apps/*
+  - packages/*
+  - database
+# Only these dependencies may run install scripts (native binaries / generated clients).
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  prisma: true
+  argon2: true
+  '@swc/core': true
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+# Security overrides for transitive dependencies (pnpm audit, 10 Nov 2026). Remove once upstream ranges include the fix.
+overrides:
+  postcss: '>=8.5.23'
+  sharp: '>=0.35.5'
+  multer: '>=2.5.0'
+  deepmerge-ts: '^8.0.0'

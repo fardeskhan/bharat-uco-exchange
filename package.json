@@ -1,0 +1,19 @@
+{
+  "name": "cosmy-uco-exchange",
+  "private": true,
+  "description": "COSMY UCO Exchange (UCOEX) — controlled B2B used cooking oil operating platform. Canonical spec: cosmy-master-plan-v3.2.md",
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:up": "docker compose -f infrastructure/environments/local/docker-compose.yml up -d postgres",
+    "db:down": "docker compose -f infrastructure/environments/local/docker-compose.yml down",
+    "db:migrate": "pnpm --filter @ucoex/database migrate:deploy",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "dev:api": "pnpm --filter @ucoex/api dev",
+    "dev:web": "pnpm --filter @ucoex/web dev"
+  }
+}

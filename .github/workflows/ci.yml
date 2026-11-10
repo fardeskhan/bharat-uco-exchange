@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_OWNER_URL: postgresql://ucoex_owner:owner_ci_only@localhost:5432/ucoex_test
+      TEST_DATABASE_URL: postgresql://ucoex_app:app_ci_only@localhost:5432/ucoex_test
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create database roles (same model as local: owner runs migrations, app role is restricted)
+        env:
+          PGPASSWORD: postgres_ci_only
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE ucoex_owner LOGIN PASSWORD 'owner_ci_only' CREATEDB;
+          CREATE ROLE ucoex_app LOGIN PASSWORD 'app_ci_only';
+          CREATE DATABASE ucoex_test OWNER ucoex_owner;
+          \connect ucoex_test
+          REVOKE ALL ON SCHEMA public FROM PUBLIC;
+          ALTER SCHEMA public OWNER TO ucoex_owner;
+          GRANT USAGE ON SCHEMA public TO ucoex_app;
+          SQL
+
+      - run: pnpm --filter @ucoex/database generate
+      - run: pnpm --filter @ucoex/shared build
+      - name: Typecheck
+        run: pnpm -r typecheck
+      - name: Unit and integration tests (real PostgreSQL 16)
+        run: |
+          pnpm --filter @ucoex/shared test
+          pnpm --filter @ucoex/api test
+      - name: Build
+        run: |
+          pnpm --filter @ucoex/api build
+          pnpm --filter @ucoex/web build
+      - name: Dependency audit (high severity gate)
+        run: pnpm audit --audit-level high --prod
+
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
