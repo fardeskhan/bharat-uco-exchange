@@ -45,6 +45,22 @@ Priority: P0 unless marked. Release A = Operational Pilot, Release B = Academy P
 | **academy** | B | §4.5, §8.1, §8.2, §8.4, §11.6–§11.9, P-13 | academy_* tables | §13.4 | `academy:manage`, `academy:enrollment`, `academy:certificate` | §11.6–§11.9 | F-04–F-08, S-13–S-15, A-04, A-05 | academy-payments (read) |
 | **academy-payments** | B | §7.2, §8.4, §8.5, §11.4, §11.5, §11.17, B11, B12, B21 | course_payment_orders, course_payment_transactions, course_payment_status_events 🔒, course_payment_refunds, gateway_webhook_events | §13.4 checkout/verify/webhook; `/admin/academy/*` | `finance:payments`, `finance:refund` | §11.4, §11.5, §11.17 | S-05–S-08, A-01–A-03, M-03, M-09, REF-01–REF-10, TXN-01, TXN-02, ACR-01, ACR-02 | **only module allowed to import the gateway SDK** |
 
+## 2a. Implementation status (updated end of M0, 10 Nov 2026)
+
+| Module / concern | Status | Evidence |
+|---|---|---|
+| identity (auth, sessions, TOTP, re-auth) | Done for M0 scope | `test/auth.test.ts`, `test/security.test.ts` |
+| organizations (orgs, members, sites) | Done for M0 scope; verification decisions, checklists and documents are M1 | `test/orgs.test.ts` |
+| platform: lifecycle engine | Done (user, org verification, org status, admin action, capability) | `packages/shared/src/lifecycles/*`, 175 generated tests, DB CHECK alignment test |
+| platform: versioned settings | Done | `test/settings-gates-jobs.test.ts` |
+| admin: maker-checker engine | Done (eligibility, conflicts, re-auth, execution, Director phase, stale, escalation, expiry, external review) | `test/maker-checker.test.ts` |
+| admin: actions registered | `staff.grant_role`, `setting.change`, `org.suspend` (+ single-step restrict/reinstate) | same |
+| gates: sign-offs and go-live flags | Done (IMPL-09 additions pending M1 / Release B) | `test/settings-gates-jobs.test.ts` |
+| platform: jobs (pg-boss) and worker | Done; one job (`admin-action-escalation`) | `test/settings-gates-jobs.test.ts`, worker boot check |
+| platform: files | Done (upload, verify, download) | `test/files.test.ts` |
+| security: route sweep | Done (every route: auth required, org-scoped 404, admin 403) | `test/sweep.test.ts` |
+| ESLint module-boundary rules | **Not done** — first task of M1 | — |
+
 ## 3. Cross-module invariants (owner → checked by)
 
 | Invariant | Owner | Enforced by | Nightly check |

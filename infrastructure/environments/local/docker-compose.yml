@@ -17,16 +17,17 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-  minio:
-    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+  # S3-compatible object storage for LOCAL development only (MinIO no longer publishes public images).
+  # Production uses the cloud provider's in-region object storage (B23); the API speaks plain S3 (SigV4).
+  s3:
+    image: chrislusf/seaweedfs:4.53
     profiles: ["files"]
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ucoex_local
-      MINIO_ROOT_PASSWORD: ucoex_local_only
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=64
+    volumes:
+      - ucoex-s3:/data
+      - ./s3-config.json:/etc/seaweedfs/s3.json:ro
     ports:
-      - "59000:9000"
-      - "59001:9001"
+      - "58333:8333"
   mailhog:
     image: mailhog/mailhog:v1.0.1
     profiles: ["mail"]
@@ -35,3 +36,4 @@ services:
       - "58025:8025"
 volumes:
   ucoex-pg:
+  ucoex-s3:

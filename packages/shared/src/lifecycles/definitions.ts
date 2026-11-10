@@ -1,0 +1,82 @@
+import { defineLifecycle } from './engine';
+
+// §11.1 User (users.status)
+export const USER_LIFECYCLE = defineLifecycle({
+  entity: 'user',
+  table: 'users',
+  column: 'status',
+  states: ['pending_verification', 'active', 'locked', 'suspended', 'closed'] as const,
+  transitions: [
+    { event: 'verify_email', from: ['pending_verification'], to: 'active', actor: 'User', audit: 'user.email_verified' },
+    { event: 'lock', from: ['active'], to: 'locked', actor: 'Sys', audit: 'user.locked' },
+    { event: 'unlock', from: ['locked'], to: 'active', actor: 'Sys / user', audit: 'user.unlocked' },
+    { event: 'suspend', from: ['active', 'locked'], to: 'suspended', actor: 'Compliance', audit: 'user.suspended' },
+    { event: 'reinstate', from: ['suspended'], to: 'active', actor: 'Compliance', audit: 'user.reinstated' },
+    { event: 'close', from: ['pending_verification', 'active', 'locked', 'suspended'], to: 'closed', actor: 'User or Super Admin', audit: 'user.closed' },
+  ],
+});
+
+// §11.2 Organization verification (organizations.verification_status)
+export const ORG_VERIFICATION_LIFECYCLE = defineLifecycle({
+  entity: 'org',
+  table: 'organizations',
+  column: 'verification_status',
+  states: ['draft', 'pending_review', 'info_requested', 'verified', 'rejected', 'expired', 'revoked'] as const,
+  transitions: [
+    { event: 'submit', from: ['draft'], to: 'pending_review', actor: 'Org owner', audit: 'org.verification_submitted' },
+    { event: 'request_info', from: ['pending_review'], to: 'info_requested', actor: 'Compliance', audit: 'org.info_requested' },
+    { event: 'resubmit', from: ['info_requested', 'expired'], to: 'pending_review', actor: 'Owner', audit: 'org.verification_resubmitted' },
+    { event: 'verify', from: ['pending_review'], to: 'verified', actor: 'Compliance', audit: 'org.verified' },
+    { event: 'reject', from: ['pending_review'], to: 'rejected', actor: 'Compliance', audit: 'org.rejected' },
+    { event: 'expire', from: ['verified'], to: 'expired', actor: 'Sys', audit: 'org.verification_expired' },
+    { event: 'revoke', from: ['verified'], to: 'revoked', actor: 'Compliance maker + checker', audit: 'org.verification_revoked' },
+  ],
+});
+
+// §11.2 Organization operating status (organizations.status)
+export const ORG_STATUS_LIFECYCLE = defineLifecycle({
+  entity: 'org_status',
+  table: 'organizations',
+  column: 'status',
+  states: ['active', 'restricted', 'suspended', 'closed'] as const,
+  transitions: [
+    { event: 'restrict', from: ['active'], to: 'restricted', actor: 'Compliance', audit: 'org.restricted' },
+    { event: 'suspend', from: ['active', 'restricted'], to: 'suspended', actor: 'Compliance maker + checker', audit: 'org.suspended' },
+    { event: 'reinstate', from: ['restricted', 'suspended'], to: 'active', actor: 'Compliance', audit: 'org.reinstated' },
+    { event: 'close', from: ['active', 'restricted', 'suspended'], to: 'closed', actor: 'Super Admin', audit: 'org.closed' },
+  ],
+});
+
+// §11.19 Admin action (admin_actions.status)
+export const ADMIN_ACTION_LIFECYCLE = defineLifecycle({
+  entity: 'admin_action',
+  table: 'admin_actions',
+  column: 'status',
+  states: ['pending', 'escalated', 'external_review_required', 'approved', 'rejected', 'expired', 'stale'] as const,
+  transitions: [
+    { event: 'approve', from: ['pending', 'escalated', 'external_review_required'], to: 'approved', actor: 'Checker (and Director where required)', audit: 'admin_action.approved' },
+    { event: 'reject', from: ['pending', 'escalated', 'external_review_required'], to: 'rejected', actor: 'Eligible checker', audit: 'admin_action.rejected' },
+    { event: 'escalate', from: ['pending'], to: 'escalated', actor: 'Sys', audit: 'admin_action.escalated' },
+    { event: 'require_external_review', from: ['pending', 'escalated'], to: 'external_review_required', actor: 'Sys', audit: 'admin_action.external_review_required' },
+    { event: 'expire', from: ['escalated'], to: 'expired', actor: 'Sys', audit: 'admin_action.expired' },
+    { event: 'mark_stale', from: ['pending', 'escalated'], to: 'stale', actor: 'Sys', audit: 'admin_action.stale' },
+  ],
+});
+
+// §11.3 Aggregator capability (aggregators.capability_status)
+export const CAPABILITY_LIFECYCLE = defineLifecycle({
+  entity: 'capability',
+  table: 'aggregators',
+  column: 'capability_status',
+  states: ['none', 'applicant', 'approved', 'restricted', 'suspended', 'revoked'] as const,
+  transitions: [
+    { event: 'apply', from: ['none'], to: 'applicant', actor: 'Sys (application submit)', audit: 'capability.applied' },
+    { event: 'approve', from: ['none', 'applicant'], to: 'approved', actor: 'Compliance maker + checker', audit: 'capability.granted' },
+    { event: 'restrict', from: ['approved'], to: 'restricted', actor: 'Compliance / Sys (B13)', audit: 'capability.restricted' },
+    { event: 'suspend', from: ['approved', 'restricted'], to: 'suspended', actor: 'Compliance maker + checker', audit: 'capability.suspended' },
+    { event: 'reinstate', from: ['restricted', 'suspended'], to: 'approved', actor: 'Compliance (+ checker from suspended)', audit: 'capability.reinstated' },
+    { event: 'revoke', from: ['applicant', 'approved', 'restricted', 'suspended'], to: 'revoked', actor: 'Compliance maker + checker', audit: 'capability.revoked' },
+  ],
+});
+
+export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE];

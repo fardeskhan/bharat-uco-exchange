@@ -394,6 +394,37 @@ model ReleaseGateSignoff {
   @@map("release_gate_signoffs")
 }
 
+// §12 files: stored objects (private buckets, presigned access only, §16.10).
+// upload_status is an implementation column (IMPL-08): pending until the server has verified size, magic bytes and SHA-256.
+model File {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  orgId        String?   @map("org_id") @db.Uuid
+  bucket       String
+  objectKey    String    @unique @map("object_key")
+  sha256       String?
+  mime         String
+  sizeBytes    Int       @map("size_bytes")
+  uploadedBy   String    @map("uploaded_by") @db.Uuid
+  purpose      String
+  exifTakenAt  DateTime? @map("exif_taken_at") @db.Timestamptz(6)
+  scanStatus   String    @default("pending_scan") @map("scan_status")
+  uploadStatus String    @default("pending") @map("upload_status")
+  verifiedAt   DateTime? @map("verified_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([sha256])
+  @@index([orgId])
+  @@map("files")
+}
+
+// Registry of append-only (🔒) tables, maintained by ucoex_make_append_only() in migrations. Read-only for the app.
+model UcoexAppendOnlyTable {
+  tableName String @id @map("table_name")
+
+  @@map("ucoex_append_only_tables")
+}
+
 // Implementation table: Postgres-backed fixed-window rate limiting (§14 TM-T13 "Postgres-backed store for the pilot").
 model RateLimitBucket {
   key         String

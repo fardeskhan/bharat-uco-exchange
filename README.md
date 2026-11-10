@@ -34,12 +34,23 @@ Then fill `FIELD_ENCRYPTION_KEY` and `IDENTIFIER_HASH_PEPPER` in `.env` with 32 
 
 ```bash
 pnpm db:up
+docker compose -f infrastructure/environments/local/docker-compose.yml --profile files up -d s3
 pnpm --filter @ucoex/database generate
 pnpm db:migrate
 pnpm --filter @ucoex/shared build
+pnpm --filter @ucoex/database jobs:install          # pg-boss schema + queues, as the owner role
 pnpm --filter @ucoex/api build && pnpm --filter @ucoex/api start
+node apps/api/dist/worker.js                        # background jobs (separate process)
 pnpm --filter @ucoex/web build && pnpm --filter @ucoex/web start
 ```
+
+The first COSMY staff role must be bootstrapped locally (every later grant goes through maker-checker):
+
+```bash
+node database/scripts/bootstrap-staff.js <verified-user-email> super_admin
+```
+
+Local object storage is SeaweedFS (S3 API), because MinIO no longer publishes public images. Production uses the hosting provider's in-region object storage (B23, CORP-04).
 
 The API listens on http://localhost:4000/api/v1 and the web app on http://localhost:3000. In `local` mode, emails aren't sent: the API logs them (look for `[capture]`), including the email-verification token.
 
@@ -50,7 +61,7 @@ pnpm --filter @ucoex/shared test   # unit: money, commission golden tests (M-01,
 pnpm --filter @ucoex/api test      # integration against real PostgreSQL 16 (ucoex_test)
 ```
 
-Integration tests connect as the restricted `ucoex_app` role, so database-level controls (append-only tables, write-once fields, CHECK constraints) are tested for real.
+Integration tests connect as the restricted `ucoex_app` role, so database-level controls (append-only tables, write-once fields, CHECK constraints) are tested for real. Each run creates its own throwaway database (`ucoex_run_*`), migrates it, installs pg-boss, and drops it at the end. The S3 container must be running for the file tests.
 
 ## Database roles
 

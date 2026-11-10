@@ -1,11 +1,21 @@
 import * as crypto from 'node:crypto';
 
-// Test database: ucoex_test on the local Docker Postgres (override with TEST_DATABASE_*_URL in CI).
+// Owner (schema-owning) connection used to create/drop the per-run test database. Override in CI.
+export function adminUrl(): string {
+  return process.env.TEST_DATABASE_OWNER_URL ?? 'postgresql://ucoex_owner:owner_local_only@localhost:55432/ucoex_test';
+}
+
+export function withDatabase(url: string, db: string): string {
+  const u = new URL(url);
+  u.pathname = `/${db}`;
+  return u.toString();
+}
+
 export function testDbUrls(): { ownerUrl: string; appUrl: string } {
-  return {
-    ownerUrl: process.env.TEST_DATABASE_OWNER_URL ?? 'postgresql://ucoex_owner:owner_local_only@localhost:55432/ucoex_test',
-    appUrl: process.env.TEST_DATABASE_URL ?? 'postgresql://ucoex_app:app_local_only@localhost:55432/ucoex_test',
-  };
+  const db = process.env.TEST_RUN_DB;
+  if (!db) throw new Error('TEST_RUN_DB not set (global setup did not run)');
+  const appBase = process.env.TEST_DATABASE_URL ?? 'postgresql://ucoex_app:app_local_only@localhost:55432/ucoex_test';
+  return { ownerUrl: withDatabase(adminUrl(), db), appUrl: withDatabase(appBase, db) };
 }
 
 export function testEnv(): Record<string, string> {
@@ -19,5 +29,11 @@ export function testEnv(): Record<string, string> {
     RATE_LIMIT_AUTH_PER_MIN: '10',
     RATE_LIMIT_USER_PER_MIN: '300',
     MAIL_MODE: 'capture',
+    S3_ENDPOINT: process.env.TEST_S3_ENDPOINT ?? 'http://localhost:58333',
+    S3_REGION: 'ap-south-1',
+    S3_ACCESS_KEY: process.env.TEST_S3_ACCESS_KEY ?? 'ucoex_local',
+    S3_SECRET_KEY: process.env.TEST_S3_SECRET_KEY ?? 'ucoex_local_only_secret',
+    S3_BUCKET_PREFIX: 'ucoex-test',
+    S3_FORCE_PATH_STYLE: 'true',
   };
 }

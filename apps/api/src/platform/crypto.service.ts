@@ -1,6 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import * as crypto from 'node:crypto';
+import { authenticator } from 'otplib';
 import { APP_CONFIG, AppConfig } from './config';
+
+// TOTP (RFC 6238): accept the adjacent 30-second step to tolerate clock drift at a window boundary.
+authenticator.options = { window: 1 };
 
 // Field-level encryption (AES-256-GCM, §16.7) and peppered identifier hashing (PAN uniqueness, §12).
 @Injectable()

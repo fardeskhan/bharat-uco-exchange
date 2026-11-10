@@ -19,6 +19,13 @@ const schema = z.object({
   JWT_PUBLIC_KEY_PEM: z.string().optional().default(''),
   MAIL_MODE: z.enum(['capture', 'smtp']).default('capture'),
   MAIL_FROM: z.string().default('no-reply@ucoex.local'),
+  // Private object storage (S3 API). Local: SeaweedFS in Docker. Production: the provider's Mumbai storage (B23, CORP-04).
+  S3_ENDPOINT: z.string().default('http://localhost:58333'),
+  S3_REGION: z.string().default('ap-south-1'),
+  S3_ACCESS_KEY: z.string().min(1),
+  S3_SECRET_KEY: z.string().min(1),
+  S3_BUCKET_PREFIX: z.string().regex(/^[a-z0-9-]{3,40}$/).default('ucoex-local'),
+  S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_USER_PER_MIN: z.coerce.number().int().positive().default(300),
 });

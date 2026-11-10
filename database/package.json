@@ -10,12 +10,15 @@
     "migrate:dev": "node scripts/with-owner-url.js prisma migrate dev --schema prisma/schema.prisma",
     "migrate:deploy": "node scripts/with-owner-url.js prisma migrate deploy --schema prisma/schema.prisma",
     "migrate:reset": "node scripts/with-owner-url.js prisma migrate reset --force --skip-seed --schema prisma/schema.prisma",
+    "jobs:install": "node scripts/install-pgboss.js",
     "build": "prisma generate --schema prisma/schema.prisma",
     "typecheck": "echo database: no TS sources",
     "test": "echo database: tested through apps/api integration tests"
   },
   "dependencies": {
-    "@prisma/client": "^6.16.0"
+    "@prisma/client": "^6.16.0",
+    "@ucoex/shared": "workspace:*",
+    "pg-boss": "^10.4.2"
   },
   "devDependencies": {
     "prisma": "^6.16.0"

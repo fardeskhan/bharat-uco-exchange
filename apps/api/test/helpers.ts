@@ -17,8 +17,9 @@ export interface TestCtx {
 }
 
 export async function startApp(overrides: Record<string, string> = {}): Promise<TestCtx> {
-  for (const [k, v] of Object.entries({ ...testEnv(), ...overrides })) process.env[k] = v;
-  const config = loadConfig();
+  const env = { ...testEnv(), ...overrides };
+  for (const [k, v] of Object.entries(env)) process.env[k] = v;
+  const config = loadConfig(env as never);
   const app = await createApp(config);
   await app.init();
   const { ownerUrl, appUrl } = testDbUrls();
@@ -113,6 +114,31 @@ export async function createOrg(ctx: TestCtx, s: Session, orgType: 'generator' |
 export async function grantStaffRole(ctx: TestCtx, userId: string, role: string): Promise<void> {
   const r = await ctx.owner.role.findUniqueOrThrow({ where: { code: role } });
   await ctx.owner.platformStaffRole.create({ data: { userId, roleId: r.id } });
+}
+
+export interface StaffSession extends Session {
+  secret: string;
+  roles: string[];
+}
+
+/** A COSMY staff member with the given platform roles, TOTP enrolled, signed in with a 2FA-verified session. */
+export async function newStaff(ctx: TestCtx, roles: string[], prefix = 'staff'): Promise<StaffSession> {
+  const s = await newUser(ctx, prefix);
+  for (const r of roles) await grantStaffRole(ctx, s.userId, r);
+  const secret = await enrolTotp(ctx, s);
+  const step1 = await http(ctx).post('/api/v1/auth/login').set('x-test-client-ip', ip()).send({ email: s.email, password: PASSWORD });
+  const step2 = await http(ctx).post('/api/v1/auth/mfa/verify').set('x-test-client-ip', ip())
+    .send({ challenge_id: step1.body.challenge_id, code: authenticator.generate(secret) });
+  if (step2.status !== 200) throw new Error(`staff mfa login failed ${step2.status} ${JSON.stringify(step2.body)}`);
+  return { ...s, token: step2.body.access_token, secret, roles };
+}
+
+export function reauth(s: StaffSession) {
+  return { password: PASSWORD, totp_code: authenticator.generate(s.secret) };
+}
+
+export function bearer(s: Session) {
+  return { Authorization: `Bearer ${s.token}` };
 }
 
 export async function enrolTotp(ctx: TestCtx, s: Session): Promise<string> {
