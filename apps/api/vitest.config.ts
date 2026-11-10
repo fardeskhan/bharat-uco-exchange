@@ -10,10 +10,10 @@ export default defineConfig({
     include: ['test/**/*.test.ts', 'src/**/*.test.ts'],
     globalSetup: ['test/global-setup.ts'],
     fileParallelism: false,
-    // One forked worker for the whole run: tests share one per-run database, and the default multi-fork pool
-    // intermittently loses its IPC channel on Windows ("Channel closed") — see planning/reports/m0.md.
-    pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    // One worker thread for the whole run: tests share one per-run database, and forked workers lose their IPC
+    // channel on Windows as the suite grows ("Channel closed", even with singleFork) — see planning/reports/m0.md, m1.md.
+    pool: 'threads',
+    poolOptions: { threads: { singleThread: true } },
     testTimeout: 30000,
     hookTimeout: 60000,
   },

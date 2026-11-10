@@ -9,6 +9,7 @@ import { APP_CONFIG, AppConfig } from '../../platform/config';
 import { AppError, Errors } from '../../platform/errors';
 import { PrismaService } from '../../platform/prisma.service';
 import type { AppRequest, OrgContext } from '../../platform/request';
+import { FraudFlagsService } from '../compliance/fraud-flags.service';
 
 export const BUCKETS = ['kyc', 'evidence', 'academy', 'certificates'] as const;
 type Bucket = (typeof BUCKETS)[number];
@@ -40,7 +41,7 @@ export class FilesService implements OnModuleInit {
   readonly s3: S3Client;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig, private readonly prisma: PrismaService,
-              private readonly audit: AuditService) {
+              private readonly audit: AuditService, private readonly flags: FraudFlagsService) {
     this.s3 = new S3Client({
       endpoint: config.S3_ENDPOINT,
       region: config.S3_REGION,
@@ -74,6 +75,35 @@ export class FilesService implements OnModuleInit {
     const purpose = PURPOSES[input.purpose];
     if (!purpose) throw Errors.business('INVALID_PURPOSE', 'Unknown upload purpose.');
     if (purpose.permission && !ctx.permissions.has(purpose.permission)) throw Errors.forbidden();
+    return this.issueUpload(ctx.orgId, userId, purpose.bucket, input.purpose, input.mime, input.size_bytes, req);
+  }
+
+  /** Compliance uploads portal-check evidence (screenshots, PDFs) for an org under review (§11.2, TM-I1). */
+  async staffUploadUrl(targetOrgId: string, staffUserId: string, input: { mime: string; size_bytes: number }, req: AppRequest) {
+    if (!(await this.prisma.organization.count({ where: { id: targetOrgId } }))) throw Errors.notFound();
+    return this.issueUpload(targetOrgId, staffUserId, 'kyc', 'verification_evidence', input.mime, input.size_bytes, req);
+  }
+
+  async staffComplete(fileId: string, staffUserId: string, req: AppRequest) {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, uploadedBy: staffUserId, purpose: 'verification_evidence' } });
+    if (!f) throw Errors.notFound();
+    return this.verify(f, req);
+  }
+
+  /** Staff "view with reason" (§5.3, TM-A8): every view is logged with the reason. */
+  async staffDownloadUrl(fileId: string, reasonCode: string, note: string | undefined, req: AppRequest) {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, uploadStatus: 'verified' } });
+    if (!f) throw Errors.notFound();
+    const url = await this.sign(f);
+    await this.audit.write(this.prisma, { action: 'document.viewed', resourceType: 'file', resourceId: f.id, actorOrgId: null,
+      reason: `${reasonCode}${note ? `: ${note}` : ''}`, after: { org_id: f.orgId, purpose: f.purpose } }, req);
+    return { url, expires_in: GET_TTL_S };
+  }
+
+  private async issueUpload(orgId: string, userId: string, bucket: Bucket, purposeCode: string, mime: string, sizeBytes: number, req: AppRequest) {
+    const input = { mime, size_bytes: sizeBytes, purpose: purposeCode };
+    const purpose = { bucket };
+    const ctx = { orgId };
     const type = MIME[input.mime];
     if (!type) throw Errors.business('FILE_TYPE_NOT_ALLOWED', 'Only PDF, JPEG, PNG and WebP files are allowed.');
     if (!Number.isInteger(input.size_bytes) || input.size_bytes <= 0 || input.size_bytes > type.max) {
@@ -98,6 +128,15 @@ export class FilesService implements OnModuleInit {
   async complete(ctx: OrgContext, userId: string, fileId: string, req: AppRequest) {
     const f = await this.prisma.file.findFirst({ where: { id: fileId, orgId: ctx.orgId, uploadedBy: userId } });
     if (!f) throw Errors.notFound();
+    return this.verify(f, req);
+  }
+
+  private async sign(f: { bucket: string; objectKey: string; mime: string }): Promise<string> {
+    return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.bucketName(f.bucket as Bucket), Key: f.objectKey,
+      ...(f.mime === 'application/pdf' ? { ResponseContentDisposition: 'attachment' } : {}) }), { expiresIn: GET_TTL_S });
+  }
+
+  private async verify(f: Awaited<ReturnType<PrismaService['file']['findFirstOrThrow']>>, req: AppRequest) {
     if (f.uploadStatus === 'verified') return { id: f.id, sha256: f.sha256, upload_status: f.uploadStatus };
     if (f.uploadStatus === 'rejected') throw Errors.business('FILE_REJECTED', 'This upload was rejected. Upload the file again.');
     const Bucket = this.bucketName(f.bucket as Bucket);
@@ -136,8 +175,10 @@ export class FilesService implements OnModuleInit {
       const updated = await tx.file.update({ where: { id: f.id }, data: { sha256, uploadStatus: 'verified', verifiedAt: new Date() } });
       await this.audit.write(tx, { action: 'file.verified', resourceType: 'file', resourceId: f.id, after: { sha256 } }, req);
       if (duplicates > 0) {
-        // A duplicate hash anywhere on the platform is a fraud signal (§10.1). Recorded now; fraud_flags rows arrive with M1 (IMPL-08).
+        // A duplicate hash anywhere on the platform is a fraud signal for reviewers (§10.1, TM-C2). Never blocks.
         await this.audit.write(tx, { action: 'file.duplicate_hash', resourceType: 'file', resourceId: f.id, after: { sha256, duplicates } }, req);
+        await this.flags.raise(tx, { ruleCode: 'duplicate_file_hash', severity: 'medium', resourceType: 'file', resourceId: f.id,
+          orgId: f.orgId, details: { sha256, duplicates } }, req);
       }
       return { id: updated.id, sha256, upload_status: updated.uploadStatus, duplicate_hash: duplicates > 0 };
     });
@@ -146,8 +187,7 @@ export class FilesService implements OnModuleInit {
   async downloadUrl(ctx: OrgContext, fileId: string, req: AppRequest) {
     const f = await this.prisma.file.findFirst({ where: { id: fileId, orgId: ctx.orgId, uploadStatus: 'verified' } });
     if (!f) throw Errors.notFound();
-    const url = await getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.bucketName(f.bucket as Bucket), Key: f.objectKey,
-      ...(f.mime === 'application/pdf' ? { ResponseContentDisposition: 'attachment' } : {}) }), { expiresIn: GET_TTL_S });
+    const url = await this.sign(f);
     await this.audit.write(this.prisma, { action: 'file.download_url_issued', resourceType: 'file', resourceId: f.id }, req);
     return { url, expires_in: GET_TTL_S };
   }

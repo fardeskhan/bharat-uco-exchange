@@ -75,7 +75,8 @@ describe('Authorization sweep over every API route', () => {
     const attacker = await newUser(ctx, 'attacker');
     const orgA = await createOrg(ctx, victim, 'aggregator');
     const orgB = await createOrg(ctx, attacker, 'aggregator');
-    const scoped = routes.filter((r) => r.path.includes(':orgId'));
+    // Participant org-scoped routes. /admin routes that take an :orgId are staff-only and covered by S-04 below.
+    const scoped = routes.filter((r) => r.path.includes(':orgId') && !r.path.startsWith('/api/v1/admin'));
     expect(scoped.length).toBeGreaterThan(5);
     const leaks: string[] = [];
     for (const r of scoped) {
@@ -92,7 +93,7 @@ describe('Authorization sweep over every API route', () => {
     const victim = await newUser(ctx, 'victim2');
     const attacker = await newUser(ctx, 'attacker2');
     const orgA = await createOrg(ctx, victim, 'generator');
-    const headerScoped = routes.filter((r) => r.path.startsWith('/api/v1/files'));
+    const headerScoped = routes.filter((r) => r.path.startsWith('/api/v1/files') || r.path.startsWith('/api/v1/aggregator-applications'));
     expect(headerScoped.length).toBeGreaterThan(0);
     for (const r of headerScoped) {
       const res = await call(r.method, fill(r.path, orgA.id)).set(bearer(attacker)).set('X-Org-Id', orgA.id);

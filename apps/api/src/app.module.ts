@@ -7,7 +7,16 @@ import { ActionRegistry } from './modules/admin/actions/action-registry';
 import { AdminActionsService } from './modules/admin/actions/admin-actions.service';
 import { EligibilityService } from './modules/admin/actions/eligibility.service';
 import { CoreActions } from './modules/admin/core-actions';
-import { FilesController } from './modules/files/files.controller';
+import { ApplicationsService } from './modules/aggregator-onboarding/applications.service';
+import { CapabilityService } from './modules/aggregator-onboarding/capability.service';
+import { OnboardingActions } from './modules/aggregator-onboarding/onboarding-actions';
+import { AdminOnboardingController, ApplicationsController, FoundingCertificateJob }
+  from './modules/aggregator-onboarding/onboarding.controllers';
+import { FraudFlagsController, FraudFlagsService } from './modules/compliance/fraud-flags.service';
+import { AdminFilesController, FilesController } from './modules/files/files.controller';
+import { OrgActions } from './modules/organizations/org-actions';
+import { AdminVerificationController, OrgVerificationController } from './modules/organizations/verification.controller';
+import { VerificationService } from './modules/organizations/verification.service';
 import { FilesService } from './modules/files/files.service';
 import { GatesService } from './modules/gates/gates.service';
 import { AuthController } from './modules/identity/auth.controller';
@@ -36,8 +45,9 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [
-        AuthController, MeController, OrgsController, FilesController,
+        AuthController, MeController, OrgsController, OrgVerificationController, FilesController, ApplicationsController,
         AdminController, AdminActionsController, AdminStaffController, AdminSettingsController, AdminOrgsController, AdminGatesController,
+        AdminVerificationController, AdminFilesController, FraudFlagsController, AdminOnboardingController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -58,6 +68,13 @@ export class AppModule {
         EligibilityService,
         AdminActionsService,
         CoreActions,
+        FraudFlagsService,
+        VerificationService,
+        OrgActions,
+        CapabilityService,
+        ApplicationsService,
+        OnboardingActions,
+        FoundingCertificateJob,
         // Guard order matters: IP rate limit → authentication → org/staff policy (§5.1).
         { provide: APP_GUARD, useClass: IpRateLimitGuard },
         { provide: APP_GUARD, useClass: AuthGuard },

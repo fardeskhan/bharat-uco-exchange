@@ -56,6 +56,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'refund_after_completion_allowed', category: 'financial', source: 'B12', validate: bool },
   { key: 'partial_refund_access', category: 'financial', source: 'B12', validate: oneOf('keep', 'suspend') },
   { key: 'reenrol_after_full_refund', category: 'financial', source: 'B12', validate: oneOf('paid_only', 'admin_free_reenrol') },
+  { key: 'participant_agreement_version', category: 'operational', source: '§4.1, G2-L1', validate: (v) => typeof v === 'string' && /^[a-z0-9.-]{3,40}$/.test(v) },
   { key: 'release_a_go_live', category: 'platform', source: '§3.5 G2, GATE-01/GATE-03', validate: bool },
   { key: 'release_b_go_live', category: 'platform', source: '§3.5 G3, GATE-02', validate: bool },
 ];

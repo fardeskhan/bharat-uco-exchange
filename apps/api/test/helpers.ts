@@ -22,20 +22,31 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
   const config = loadConfig(env as never);
   const app = await createApp(config);
   await app.init();
-  const { ownerUrl, appUrl } = testDbUrls();
-  const owner = new PrismaClient({ datasources: { db: { url: ownerUrl } } });
-  const appDb = new PrismaClient({ datasources: { db: { url: appUrl } } });
+  const { owner, appDb } = sharedClients();
   return {
     app,
     mail: app.get(MailService),
     owner,
     appDb,
     close: async () => {
-      await owner.$disconnect();
-      await appDb.$disconnect();
       await app.close();
     },
   };
+}
+
+// One owner client and one app-role client per test process (not per file): creating many Prisma engine
+// instances in one process intermittently aborted the run natively on Windows (0xC0000409). See reports/m1.md.
+function sharedClients(): { owner: PrismaClient; appDb: PrismaClient } {
+  const g = globalThis as unknown as { __ucoexClients?: { owner: PrismaClient; appDb: PrismaClient; db: string } };
+  const { ownerUrl, appUrl } = testDbUrls();
+  if (!g.__ucoexClients || g.__ucoexClients.db !== ownerUrl) {
+    g.__ucoexClients = {
+      owner: new PrismaClient({ datasources: { db: { url: ownerUrl } } }),
+      appDb: new PrismaClient({ datasources: { db: { url: appUrl } } }),
+      db: ownerUrl,
+    };
+  }
+  return g.__ucoexClients;
 }
 
 /** A fresh client IP per call keeps the per-IP auth limit from interfering between tests. */

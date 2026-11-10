@@ -180,6 +180,7 @@ export class AdminActionsService {
           where: { id },
           data: { status: to, ...(awaitingDirector ? {} : { checkerId: approverId, checkerAt: new Date() }) },
         });
+        if (def.onReject) await def.onReject({ tx, action: a, checkerId: approverId, directorId: null, req }, payload);
         await this.audit.write(tx, { action: 'admin_action.rejected', resourceType: 'admin_action', resourceId: id,
           before: { status: a.status }, after: { status: to, decided_by: approverId }, reason: reason.trim(), makerCheckerId: id }, req);
         return viewAction(updated);

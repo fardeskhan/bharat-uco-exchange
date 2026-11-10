@@ -26,6 +26,8 @@ const schema = z.object({
   S3_SECRET_KEY: z.string().min(1),
   S3_BUCKET_PREFIX: z.string().regex(/^[a-z0-9-]{3,40}$/).default('ucoex-local'),
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
+  // "Production configuration" (G-01, A-05): verification requires a counsel-confirmed checklist. Mandatory outside local/test.
+  ENFORCE_COUNSEL_CONFIRMATION: z.enum(['true', 'false']).default('false'),
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_USER_PER_MIN: z.coerce.number().int().positive().default(300),
 });
@@ -53,6 +55,9 @@ export function loadConfig(overrides: Partial<Record<keyof AppConfig, string>> =
   }
   if ((parsed.data.APP_ENV === 'staging') && (!parsed.data.JWT_PRIVATE_KEY_PEM || !parsed.data.JWT_PUBLIC_KEY_PEM)) {
     throw new Error('Invalid configuration: staging requires JWT keys from the secret manager');
+  }
+  if (parsed.data.APP_ENV === 'staging' && parsed.data.ENFORCE_COUNSEL_CONFIRMATION !== 'true') {
+    throw new Error('Invalid configuration: staging must enforce counsel-confirmed checklists (ENFORCE_COUNSEL_CONFIRMATION=true)');
   }
   return parsed.data;
 }

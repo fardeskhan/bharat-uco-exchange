@@ -1,9 +1,11 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { JOB_SCHEDULES } from '@ucoex/shared';
+import { JOB_QUEUES, JOB_SCHEDULES, JobQueue } from '@ucoex/shared';
 import { AppModule } from './app.module';
 import { AdminActionsService } from './modules/admin/actions/admin-actions.service';
+import { FoundingCertificateJob } from './modules/aggregator-onboarding/onboarding.controllers';
+import { VerificationService } from './modules/organizations/verification.service';
 import { loadConfig } from './platform/config';
 import { JobsService } from './platform/jobs.service';
 
@@ -14,19 +16,24 @@ async function main(): Promise<void> {
   const app = await NestFactory.createApplicationContext(AppModule.forRoot(config), { logger: ['log', 'warn', 'error'] });
   app.enableShutdownHooks();
   const boss = await app.get(JobsService).client({ schedule: true });
-  const actions = app.get(AdminActionsService);
 
-  await boss.work('admin-action-escalation', async () => {
-    const r = await actions.runEscalation(new Date());
-    log.log(`admin-action-escalation: ${JSON.stringify(r)}`);
-  });
-  await boss.schedule('admin-action-escalation', JOB_SCHEDULES['admin-action-escalation'], {}, { tz: 'Asia/Kolkata' });
+  const handlers: Record<JobQueue, () => Promise<unknown>> = {
+    'admin-action-escalation': () => app.get(AdminActionsService).runEscalation(new Date()),
+    'document-expiry-check': () => app.get(VerificationService).runDocumentExpiry(new Date()),
+    'founding-certificate-due': () => app.get(FoundingCertificateJob).run(new Date()),
+  };
 
-  log.log(`UCOEX worker started (APP_ENV=${config.APP_ENV})`);
+  for (const queue of JOB_QUEUES) {
+    await boss.work(queue, async () => {
+      const r = await handlers[queue]();
+      log.log(`${queue}: ${JSON.stringify(r)}`);
+    });
+    await boss.schedule(queue, JOB_SCHEDULES[queue], {}, { tz: 'Asia/Kolkata' });
+  }
+  log.log(`UCOEX worker started (APP_ENV=${config.APP_ENV}); queues: ${JOB_QUEUES.join(', ')}`);
 }
 
 main().catch((err) => {
-  // eslint-disable-next-line no-console
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

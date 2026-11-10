@@ -59,7 +59,10 @@ Priority: P0 unless marked. Release A = Operational Pilot, Release B = Academy P
 | platform: jobs (pg-boss) and worker | Done; one job (`admin-action-escalation`) | `test/settings-gates-jobs.test.ts`, worker boot check |
 | platform: files | Done (upload, verify, download) | `test/files.test.ts` |
 | security: route sweep | Done (every route: auth required, org-scoped 404, admin 403) | `test/sweep.test.ts` |
-| ESLint module-boundary rules | **Not done** — first task of M1 | — |
+| ESLint module-boundary rules | Done (M1): §16.3 matrix + gateway-SDK ban, with failing fixtures | `test/lint-boundaries.test.ts` |
+| organizations: documents, agreement, submission, verification decisions, revocation, expiry job, checklists, internal-unit flag | Done (M1) | `test/verification.test.ts` |
+| compliance: fraud flags (duplicate identity, duplicate file hash) | Done (M1) | `test/verification.test.ts`, `test/files.test.ts` |
+| aggregator-onboarding: founding exception (B13), applications (§11.3), capability grants, B13 job | Done for Release A (certificate basis in Release B) | `test/onboarding.test.ts` |
 
 ## 3. Cross-module invariants (owner → checked by)
 

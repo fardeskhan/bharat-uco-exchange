@@ -143,7 +143,13 @@ export class GatesService {
           throw new AppError(422, 'NAMED_STAFF_MISSING', `Release A can't go live: no active staff member holds the ${role} role.`);
         }
       }
-      // Counsel-confirmed verification checklists (B14/B15) are added to this check with M1 (SPEC register IMPL-09).
+      // GATE-01 / §19.6 item 8: counsel-confirmed verification checklists are active for every participant type (B14/B15).
+      for (const orgType of ['generator', 'aggregator', 'buyer']) {
+        const c = await db.verificationChecklist.findFirst({ where: { orgType, status: 'active' } });
+        if (!c?.counselConfirmedAt) {
+          throw new AppError(422, 'CHECKLIST_NOT_CONFIRMED', `Release A can't go live: the active ${orgType} checklist is not counsel-confirmed.`);
+        }
+      }
     }
     if (key === 'release_b_go_live') {
       for (const g of ['G0', 'G1', 'G2', 'G3'] as Gate[]) {

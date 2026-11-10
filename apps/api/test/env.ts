@@ -29,6 +29,7 @@ export function testEnv(): Record<string, string> {
     RATE_LIMIT_AUTH_PER_MIN: '10',
     RATE_LIMIT_USER_PER_MIN: '300',
     MAIL_MODE: 'capture',
+    ENFORCE_COUNSEL_CONFIRMATION: 'false', // reset explicitly: tests share one process (single fork)
     S3_ENDPOINT: process.env.TEST_S3_ENDPOINT ?? 'http://localhost:58333',
     S3_REGION: 'ap-south-1',
     S3_ACCESS_KEY: process.env.TEST_S3_ACCESS_KEY ?? 'ucoex_local',

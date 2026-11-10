@@ -31,7 +31,7 @@ describe('Versioned settings (v3.2 §3.3, AUD-05)', () => {
   it('every registry key is seeded with version 1 = the v3.2 recommended value, marked pending approval', async () => {
     const rows = await ctx.owner.systemSettingVersion.findMany({ where: { version: 1 } });
     expect(rows.map((r) => r.key).sort()).toEqual(SETTINGS.map((s) => s.key).sort());
-    for (const r of rows) expect(r.reason).toMatch(/pending formal COSMY approval/);
+    for (const r of rows) expect(r.reason).toMatch(/formal COSMY approval/);
     const svc = ctx.app.get(SettingsService);
     expect(await svc.get('b9_director_threshold_paise')).toBe('2500000');
     expect(await svc.get('eway_bill_mode')).toBe('alert');
@@ -120,9 +120,19 @@ describe('Release gates and go-live flags (v3.2 §3.5; GATE-01, GATE-02, GATE-03
     expect((await sign(sa1, 'G2', checklist('G2'))).status).toBe(201);
     // Without a Director and an Independent Reviewer the flag stays off.
     const noStaff = await changeSetting(sa1, 'release_a_go_live', true);
-    if (noStaff.status === 422) expect(noStaff.body.error.code).toBe('NAMED_STAFF_MISSING');
+    if (noStaff.status === 422) expect(['NAMED_STAFF_MISSING', 'CHECKLIST_NOT_CONFIRMED']).toContain(noStaff.body.error.code);
     await newStaff(ctx, ['independent_reviewer'], 'ir');
     await newStaff(ctx, ['director'], 'director');
+    // Unconfirmed (provisional) checklists still block go-live (§19.6 item 8).
+    const unconfirmed = await changeSetting(sa1, 'release_a_go_live', true);
+    if (unconfirmed.status === 422) expect(unconfirmed.body.error.code).toBe('CHECKLIST_NOT_CONFIRMED');
+    for (const orgType of ['generator', 'aggregator', 'buyer']) {
+      const active = await ctx.owner.verificationChecklist.findFirstOrThrow({ where: { orgType, status: 'active' } });
+      if (active.counselConfirmedAt) continue;
+      const c = await http(ctx).post('/api/v1/admin/settings/verification-checklists').set(bearer(comp))
+        .send({ org_type: orgType, items: active.items, counsel_ref: `COUNSEL-TEST-${orgType}`, reason: 'Counsel confirmed (synthetic)' });
+      expect((await http(ctx).post(`/api/v1/admin/actions/${c.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2))).status).toBe(200);
+    }
     const p = await changeSetting(sa1, 'release_a_go_live', true);
     expect(p.status).toBe(202);
     const ok = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));

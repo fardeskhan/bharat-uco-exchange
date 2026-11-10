@@ -54,6 +54,9 @@ export class OrgsService {
       subtype: org.subtype,
       legal_name: org.legalName,
       trade_name: org.tradeName,
+      // ORG-02, TM-I8: the display name is the GST legal name, or the PAN/registration legal name without a GSTIN.
+      display_name: org.legalName,
+      gstin_exempt: !org.gstin && Boolean(org.gstinExemptionReason),
       gstin: org.gstin,
       gstin_exemption_reason: org.gstinExemptionReason,
       pan_masked: org.panEnc ? maskPan(this.crypto.decrypt(org.panEnc)) : null,
@@ -76,6 +79,10 @@ export class OrgsService {
     // The DB index exempts COSMY's own operator/internal orgs (§12). Participants never get that exemption:
     // a participant PAN matching ANY active org (including COSMY's) is a duplicate (TM-I2).
     if (panHash) {
+      // TM-I10: a rejected business can't re-register before its reapply_after date (§11.2).
+      const cooling = await this.prisma.organization.findFirst({ where: { panHash, verificationStatus: 'rejected', reapplyAfter: { gt: new Date() } } });
+      if (cooling) throw Errors.business('REAPPLY_COOLDOWN', 'A previous application for this business was rejected. You can apply again later.',
+        { reapply_after: cooling.reapplyAfter });
       const clash = await this.prisma.organization.count({
         where: { panHash, verificationStatus: { not: 'rejected' }, status: { not: 'closed' } },
       });

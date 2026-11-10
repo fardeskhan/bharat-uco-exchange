@@ -17,28 +17,28 @@ datasource db {
 // ───────────────────────────── Identity and access ─────────────────────────────
 
 model User {
-  id                 String    @id @default(uuid(7)) @db.Uuid
-  email              String    @unique @db.Citext
-  emailVerifiedAt    DateTime? @map("email_verified_at") @db.Timestamptz(6)
-  name               String
-  mobileE164         String?   @map("mobile_e164")
-  mobileVerifiedAt   DateTime? @map("mobile_verified_at") @db.Timestamptz(6)
-  passwordHash       String    @map("password_hash")
-  totpSecretEnc      String?   @map("totp_secret_enc")
-  totpEnabledAt      DateTime? @map("totp_enabled_at") @db.Timestamptz(6)
-  status             String    @default("pending_verification")
-  failedLoginCount   Int       @default(0) @map("failed_login_count")
-  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz(6)
-  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(6)
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id               String    @id @default(uuid(7)) @db.Uuid
+  email            String    @unique @db.Citext
+  emailVerifiedAt  DateTime? @map("email_verified_at") @db.Timestamptz(6)
+  name             String
+  mobileE164       String?   @map("mobile_e164")
+  mobileVerifiedAt DateTime? @map("mobile_verified_at") @db.Timestamptz(6)
+  passwordHash     String    @map("password_hash")
+  totpSecretEnc    String?   @map("totp_secret_enc")
+  totpEnabledAt    DateTime? @map("totp_enabled_at") @db.Timestamptz(6)
+  status           String    @default("pending_verification")
+  failedLoginCount Int       @default(0) @map("failed_login_count")
+  lockedUntil      DateTime? @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  sessions        UserSession[]
-  tokens          UserToken[]
-  consents        Consent[]
-  memberships     OrganizationMember[] @relation("member_user")
-  staffRoles      PlatformStaffRole[]  @relation("staff_user")
-  staffConflicts  StaffConflict[]      @relation("conflict_user")
+  sessions       UserSession[]
+  tokens         UserToken[]
+  consents       Consent[]
+  memberships    OrganizationMember[] @relation("member_user")
+  staffRoles     PlatformStaffRole[]  @relation("staff_user")
+  staffConflicts StaffConflict[]      @relation("conflict_user")
 
   @@index([status])
   @@map("users")
@@ -67,13 +67,13 @@ model UserSession {
 
 // Implementation table (single-use hashed tokens for email verification, password reset and MFA challenges, §16.5).
 model UserToken {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  userId     String    @map("user_id") @db.Uuid
-  purpose    String
-  tokenHash  String    @unique @map("token_hash")
-  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
-  usedAt     DateTime? @map("used_at") @db.Timestamptz(6)
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  purpose   String
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id])
 
@@ -108,8 +108,8 @@ model Role {
 }
 
 model Permission {
-  id    String @id @default(uuid(7)) @db.Uuid
-  code  String @unique
+  id   String @id @default(uuid(7)) @db.Uuid
+  code String @unique
 
   roles RolePermission[]
 
@@ -161,42 +161,46 @@ model StaffConflict {
 // ───────────────────────────── Organizations ─────────────────────────────
 
 model Organization {
-  id                          String    @id @default(uuid(7)) @db.Uuid
-  orgType                     String    @map("org_type")
-  subtype                     String?
-  legalName                   String    @map("legal_name")
-  tradeName                   String?   @map("trade_name")
-  gstin                       String?
-  gstinExemptionReason        String?   @map("gstin_exemption_reason")
-  panEnc                      String?   @map("pan_enc")
-  panHash                     String?   @map("pan_hash")
-  isCosmyInternalUnit         Boolean   @default(false) @map("is_cosmy_internal_unit")
-  udyamNo                     String?   @map("udyam_no")
-  fssaiNo                     String?   @map("fssai_no")
-  addressLine1                String?   @map("address_line1")
-  addressLine2                String?   @map("address_line2")
-  city                        String?
-  pincode                     String?
-  district                    String?
-  state                       String?
-  lat                         Decimal?  @db.Decimal(9, 6)
-  lng                         Decimal?  @db.Decimal(9, 6)
-  status                      String    @default("active")
-  verificationStatus          String    @default("draft") @map("verification_status")
-  verificationChecklistVersion String?  @map("verification_checklist_version")
-  reapplyAfter                DateTime? @map("reapply_after") @db.Timestamptz(6)
-  riskLevel                   String?   @map("risk_level")
-  coiFlag                     Boolean   @default(false) @map("coi_flag")
-  beneficialOwnerName         String?   @map("beneficial_owner_name")
-  beneficialOwnerPanHash      String?   @map("beneficial_owner_pan_hash")
-  createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                   DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                           String    @id @default(uuid(7)) @db.Uuid
+  orgType                      String    @map("org_type")
+  subtype                      String?
+  legalName                    String    @map("legal_name")
+  tradeName                    String?   @map("trade_name")
+  gstin                        String?
+  gstinExemptionReason         String?   @map("gstin_exemption_reason")
+  panEnc                       String?   @map("pan_enc")
+  panHash                      String?   @map("pan_hash")
+  isCosmyInternalUnit          Boolean   @default(false) @map("is_cosmy_internal_unit")
+  udyamNo                      String?   @map("udyam_no")
+  fssaiNo                      String?   @map("fssai_no")
+  addressLine1                 String?   @map("address_line1")
+  addressLine2                 String?   @map("address_line2")
+  city                         String?
+  pincode                      String?
+  district                     String?
+  state                        String?
+  lat                          Decimal?  @db.Decimal(9, 6)
+  lng                          Decimal?  @db.Decimal(9, 6)
+  status                       String    @default("active")
+  verificationStatus           String    @default("draft") @map("verification_status")
+  verificationChecklistVersion String?   @map("verification_checklist_version")
+  reapplyAfter                 DateTime? @map("reapply_after") @db.Timestamptz(6)
+  riskLevel                    String?   @map("risk_level")
+  coiFlag                      Boolean   @default(false) @map("coi_flag")
+  beneficialOwnerName          String?   @map("beneficial_owner_name")
+  beneficialOwnerPanHash       String?   @map("beneficial_owner_pan_hash")
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  members    OrganizationMember[]
-  sites      Site[]
-  generator  Generator?
-  aggregator Aggregator?
-  buyer      Buyer?
+  members          OrganizationMember[]
+  sites            Site[]
+  generator        Generator?
+  aggregator       Aggregator?
+  buyer            Buyer?
+  documents        Document[]
+  verifications    OrganizationVerification[]
+  applications     AggregatorApplication[]
+  capabilityGrants OrgCapabilityGrant[]
 
   @@index([orgType, verificationStatus])
   @@index([pincode])
@@ -225,22 +229,22 @@ model OrganizationMember {
 }
 
 model Site {
-  id                       String    @id @default(uuid(7)) @db.Uuid
-  orgId                    String    @map("org_id") @db.Uuid
-  name                     String
-  address                  String
-  pincode                  String
-  lat                      Decimal?  @db.Decimal(9, 6)
-  lng                      Decimal?  @db.Decimal(9, 6)
-  contactName              String?   @map("contact_name")
-  contactMobile            String?   @map("contact_mobile")
-  estKgPerWeek             Decimal?  @map("est_kg_per_week") @db.Decimal(14, 3)
-  fryingOilPerDayBand      String?   @map("frying_oil_per_day_band")
-  collectionFrequency      String?   @map("collection_frequency")
-  assignedAggregatorOrgId  String?   @map("assigned_aggregator_org_id") @db.Uuid
-  archivedAt               DateTime? @map("archived_at") @db.Timestamptz(6)
-  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  orgId                   String    @map("org_id") @db.Uuid
+  name                    String
+  address                 String
+  pincode                 String
+  lat                     Decimal?  @db.Decimal(9, 6)
+  lng                     Decimal?  @db.Decimal(9, 6)
+  contactName             String?   @map("contact_name")
+  contactMobile           String?   @map("contact_mobile")
+  estKgPerWeek            Decimal?  @map("est_kg_per_week") @db.Decimal(14, 3)
+  fryingOilPerDayBand     String?   @map("frying_oil_per_day_band")
+  collectionFrequency     String?   @map("collection_frequency")
+  assignedAggregatorOrgId String?   @map("assigned_aggregator_org_id") @db.Uuid
+  archivedAt              DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   org Organization @relation(fields: [orgId], references: [id])
 
@@ -413,9 +417,154 @@ model File {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  documents Document[]
+
   @@index([sha256])
   @@index([orgId])
   @@map("files")
+}
+
+// ───────────────────────────── Verification, documents, fraud flags (M1) ─────────────────────────────
+
+// §12 verification_checklists: configurable checklist per org type. Production verification requires counsel_confirmed_at.
+model VerificationChecklist {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  orgType            String    @map("org_type")
+  version            Int
+  items              Json
+  counselConfirmedAt DateTime? @map("counsel_confirmed_at") @db.Timestamptz(6)
+  counselRef         String?   @map("counsel_ref")
+  status             String    @default("draft")
+  adminActionId      String?   @map("admin_action_id") @db.Uuid
+  note               String?
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgType, version])
+  @@map("verification_checklists")
+}
+
+// §12 documents: KYC and compliance documents. A new upload supersedes; nothing is overwritten.
+model Document {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  docType      String    @map("doc_type")
+  fileId       String    @map("file_id") @db.Uuid
+  docNumber    String?   @map("doc_number")
+  issuedOn     DateTime? @map("issued_on") @db.Date
+  expiresOn    DateTime? @map("expires_on") @db.Date
+  status       String    @default("uploaded")
+  uploadedBy   String    @map("uploaded_by") @db.Uuid
+  reviewedBy   String?   @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote   String?   @map("review_note")
+  supersedesId String?   @unique @map("supersedes_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  file         File         @relation(fields: [fileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes   Document?    @relation("doc_supersedes", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy Document?    @relation("doc_supersedes")
+
+  @@index([orgId, docType, status])
+  @@index([expiresOn])
+  @@map("documents")
+}
+
+// §12 organization_verifications 🔒: one row per verification decision.
+model OrganizationVerification {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  orgId            String   @map("org_id") @db.Uuid
+  decision         String
+  checklistVersion Int?     @map("checklist_version")
+  checklist        Json?
+  reasonCode       String?  @map("reason_code")
+  note             String?
+  reviewerId       String?  @map("reviewer_id") @db.Uuid
+  adminActionId    String?  @map("admin_action_id") @db.Uuid
+  decidedAt        DateTime @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([orgId, decidedAt])
+  @@map("organization_verifications")
+}
+
+// §12 fraud_flags: detected anomalies for reviewers (never automatic decisions).
+model FraudFlag {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  ruleCode     String    @map("rule_code")
+  severity     String
+  resourceType String    @map("resource_type")
+  resourceId   String?   @map("resource_id")
+  orgId        String?   @map("org_id") @db.Uuid
+  details      Json?
+  status       String    @default("open")
+  handledBy    String?   @map("handled_by") @db.Uuid
+  handledAt    DateTime? @map("handled_at") @db.Timestamptz(6)
+  note         String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, severity])
+  @@index([orgId])
+  @@map("fraud_flags")
+}
+
+// ───────────────────────────── Aggregator onboarding (M1, §12) ─────────────────────────────
+
+model AggregatorApplication {
+  id                          String    @id @default(uuid(7)) @db.Uuid
+  orgId                       String    @map("org_id") @db.Uuid
+  applicantUserId             String    @map("applicant_user_id") @db.Uuid
+  certificateId               String?   @map("certificate_id") @db.Uuid
+  exceptionType               String?   @map("exception_type")
+  exceptionAdminActionId      String?   @map("exception_admin_action_id") @db.Uuid
+  practicalTrainingStatus     String?   @map("practical_training_status")
+  servicePincodes             String[]  @default([]) @map("service_pincodes")
+  storageSummary              String?   @map("storage_summary")
+  vehicles                    Json?
+  declarationVersion          String?   @map("declaration_version")
+  status                      String    @default("draft")
+  reasonCode                  String?   @map("reason_code")
+  reviewNote                  String?   @map("review_note")
+  reviewerId                  String?   @map("reviewer_id") @db.Uuid
+  adminActionId               String?   @map("admin_action_id") @db.Uuid
+  submittedAt                 DateTime? @map("submitted_at") @db.Timestamptz(6)
+  decidedAt                   DateTime? @map("decided_at") @db.Timestamptz(6)
+  reapplyAfter                DateTime? @map("reapply_after") @db.Timestamptz(6)
+  reapplyBlocked              Boolean   @default(false) @map("reapply_blocked")
+  reapplyClearedAdminActionId String?   @map("reapply_cleared_admin_action_id") @db.Uuid
+  createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org    Organization         @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  grants OrgCapabilityGrant[]
+
+  @@index([orgId])
+  @@map("aggregator_applications")
+}
+
+// §12 org_capability_grants 🔒: capability history; drives aggregators.capability_status.
+model OrgCapabilityGrant {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  orgId           String   @map("org_id") @db.Uuid
+  capability      String
+  action          String
+  resultingStatus String   @map("resulting_status")
+  applicationId   String?  @map("application_id") @db.Uuid
+  adminActionId   String?  @map("admin_action_id") @db.Uuid
+  makerId         String?  @map("maker_id") @db.Uuid
+  checkerId       String?  @map("checker_id") @db.Uuid
+  actor           String   @default("staff")
+  reason          String
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  org         Organization           @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  application AggregatorApplication? @relation(fields: [applicationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([orgId, at])
+  @@map("org_capability_grants")
 }
 
 // Registry of append-only (🔒) tables, maintained by ucoex_make_append_only() in migrations. Read-only for the app.

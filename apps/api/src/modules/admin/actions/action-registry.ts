@@ -48,6 +48,8 @@ export interface ActionDefinition<P = unknown> {
   directorCheck?: (ctx: ExecutionContext, payload: P) => Promise<DirectorCheck>;
   /** The effect. Runs inside the approval transaction; throw StaleActionError if the target moved. */
   execute: (ctx: ExecutionContext, payload: P) => Promise<unknown>;
+  /** Optional side effect when the checker rejects (e.g. an application returns to under_review, §11.3). Same transaction. */
+  onReject?: (ctx: ExecutionContext, payload: P) => Promise<void>;
 }
 
 @Injectable()
