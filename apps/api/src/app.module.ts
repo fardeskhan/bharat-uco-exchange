@@ -17,6 +17,10 @@ import { AdminCollectionsController, CollectionExportsController, CollectionsCon
 import { CollectionsService } from './modules/collections/collections.service';
 import { FraudFlagsController, FraudFlagsService } from './modules/compliance/fraud-flags.service';
 import { CollectionSettlementsController, SettlementsController, SettlementsService } from './modules/settlements/settlements.service';
+import { InventoryActions } from './modules/inventory/inventory-actions';
+import { AdminInventoryController, LotsController, StorageController } from './modules/inventory/inventory.controller';
+import { InventoryService } from './modules/inventory/inventory.service';
+import { MarketplaceController, OffersController, OffersService } from './modules/marketplace/offers.service';
 import { AdminFilesController, FilesController } from './modules/files/files.controller';
 import { OrgActions } from './modules/organizations/org-actions';
 import { AdminVerificationController, OrgVerificationController } from './modules/organizations/verification.controller';
@@ -53,6 +57,7 @@ export class AppModule {
         AdminController, AdminActionsController, AdminStaffController, AdminSettingsController, AdminOrgsController, AdminGatesController,
         AdminVerificationController, AdminFilesController, FraudFlagsController, AdminOnboardingController,
         CollectionsController, CollectionExportsController, AdminCollectionsController, CollectionSettlementsController, SettlementsController,
+        StorageController, LotsController, AdminInventoryController, OffersController, MarketplaceController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -82,6 +87,9 @@ export class AppModule {
         FoundingCertificateJob,
         CollectionsService,
         SettlementsService,
+        InventoryService,
+        InventoryActions,
+        OffersService,
         // Guard order matters: IP rate limit → authentication → org/staff policy (§5.1).
         { provide: APP_GUARD, useClass: IpRateLimitGuard },
         { provide: APP_GUARD, useClass: AuthGuard },

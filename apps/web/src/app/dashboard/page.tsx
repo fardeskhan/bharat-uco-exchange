@@ -91,6 +91,10 @@ export default function Dashboard() {
                 <span className="flex items-center gap-2">
                   {o.org_type !== 'buyer' && o.verification_status === 'verified' &&
                     <a className="text-sm underline" href={`/collections?org=${o.org_id}`}>Collections</a>}
+                  {o.org_type === 'aggregator' && o.verification_status === 'verified' && o.role !== 'collection_agent' &&
+                    <a className="text-sm underline" href={`/inventory?org=${o.org_id}`}>Inventory</a>}
+                  {o.org_type !== 'generator' && o.verification_status === 'verified' &&
+                    <a className="text-sm underline" href="/marketplace">Marketplace</a>}
                   <span className="chip">{STATUS_LABEL[o.verification_status] ?? o.verification_status}</span>
                 </span>
               </li>

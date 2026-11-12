@@ -32,6 +32,11 @@ export interface ActionDefinition<P = unknown> {
   targetType: string;
   description: string;
   makerRoles: (payload: P) => string[];
+  /**
+   * Participant makers (IMPL-23): when present, this decides who may propose instead of makerRoles (e.g. §5.4 "Inventory
+   * adjustment above P-08: aggregator owner requests"). Checkers are still platform roles and party-org members stay excluded.
+   */
+  makerCheck?: (payload: P, makerId: string, tx: Tx) => Promise<boolean>;
   checkerRoles: string[];
   parse: (payload: unknown) => P;
   targetId: (payload: P) => string | null;

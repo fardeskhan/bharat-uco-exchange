@@ -8,6 +8,8 @@ import { FoundingCertificateJob } from './modules/aggregator-onboarding/onboardi
 import { CollectionsService } from './modules/collections/collections.service';
 import { VerificationService } from './modules/organizations/verification.service';
 import { SettlementsService } from './modules/settlements/settlements.service';
+import { InventoryService } from './modules/inventory/inventory.service';
+import { OffersService } from './modules/marketplace/offers.service';
 import { loadConfig } from './platform/config';
 import { JobsService } from './platform/jobs.service';
 
@@ -25,6 +27,8 @@ async function main(): Promise<void> {
     'founding-certificate-due': () => app.get(FoundingCertificateJob).run(new Date()),
     'collection-confirmation-reminder': () => app.get(CollectionsService).runConfirmationReminders(new Date()),
     'settlement-one-sided-flag': () => app.get(SettlementsService).flagStaleOneSided(new Date()),
+    'offer-expiry': () => app.get(OffersService).runExpiry(new Date()),
+    'inventory-mass-balance': () => app.get(InventoryService).runMassBalanceCheck(),
   };
 
   for (const queue of JOB_QUEUES) {

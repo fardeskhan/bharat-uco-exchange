@@ -117,5 +117,35 @@ export const SETTLEMENT_LIFECYCLE = defineLifecycle({
   ],
 });
 
+// §11.11 Inventory lot (inventory_lots.status). depleted ↔ active is set only by inv_apply_movement() (DB guard).
+export const LOT_LIFECYCLE = defineLifecycle({
+  entity: 'lot',
+  table: 'inventory_lots',
+  column: 'status',
+  states: ['active', 'quarantined', 'depleted', 'closed'] as const,
+  transitions: [
+    { event: 'quarantine', from: ['active'], to: 'quarantined', actor: 'Aggregator / Compliance', audit: 'lot.quarantined' },
+    { event: 'release', from: ['quarantined'], to: 'active', actor: 'Compliance (or the aggregator, if they quarantined it)', audit: 'lot.released' },
+    { event: 'deplete', from: ['active'], to: 'depleted', actor: 'Sys (available = 0 and reserved = 0)', audit: 'lot.depleted' },
+    { event: 'replenish', from: ['depleted'], to: 'active', actor: 'Sys (a receipt)', audit: 'lot.replenished' },
+    { event: 'close', from: ['active', 'depleted', 'quarantined'], to: 'closed', actor: 'Aggregator (Compliance for a quarantined lot)', audit: 'lot.closed' },
+  ],
+});
+
+// §11.12 Marketplace offer (marketplace_offers.status).
+export const OFFER_LIFECYCLE = defineLifecycle({
+  entity: 'offer',
+  table: 'marketplace_offers',
+  column: 'status',
+  states: ['draft', 'published', 'paused', 'expired', 'closed'] as const,
+  transitions: [
+    { event: 'publish', from: ['draft'], to: 'published', actor: 'Aggregator', audit: 'offer.published' },
+    { event: 'pause', from: ['published'], to: 'paused', actor: 'Aggregator', audit: 'offer.paused' },
+    { event: 'resume', from: ['paused'], to: 'published', actor: 'Aggregator', audit: 'offer.resumed' },
+    { event: 'expire', from: ['published'], to: 'expired', actor: 'Sys (valid_until)', audit: 'offer.expired' },
+    { event: 'close', from: ['draft', 'published', 'paused', 'expired'], to: 'closed', actor: 'Aggregator / Sys (lot depleted)', audit: 'offer.closed' },
+  ],
+});
+
 export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE,
-  COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE];
+  COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE, LOT_LIFECYCLE, OFFER_LIFECYCLE];

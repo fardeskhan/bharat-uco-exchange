@@ -69,8 +69,9 @@ export class AdminActionsService {
     }
     if (!reason || reason.trim().length < 5) throw Errors.business('REASON_REQUIRED', 'A reason of at least 5 characters is required.');
     const action = await this.prisma.$transaction(async (tx) => {
-      const makerRoles = await this.eligibility.activeRoleCodes(makerId, tx);
-      if (!makerRoles.some((r) => def.makerRoles(payload).includes(r))) {
+      const mayPropose = def.makerCheck ? await def.makerCheck(payload, makerId, tx)
+        : (await this.eligibility.activeRoleCodes(makerId, tx)).some((r) => def.makerRoles(payload).includes(r));
+      if (!mayPropose) {
         throw Errors.forbidden('Your role cannot propose this action.');
       }
       if (def.validate) {

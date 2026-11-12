@@ -203,6 +203,9 @@ model Organization {
   capabilityGrants   OrgCapabilityGrant[]
   collectionRequests CollectionRequest[]        @relation("collection_generator")
   routedCollections  CollectionRequest[]        @relation("collection_aggregator")
+  storageLocations   StorageLocation[]
+  inventoryLots      InventoryLot[]
+  offers             MarketplaceOffer[]
 
   @@index([orgType, verificationStatus])
   @@index([pincode])
@@ -682,6 +685,7 @@ model CollectionRecord {
   evidence      CollectionEvidence[]
   void          CollectionRecordVoid?
   settlements   OfflineSettlementRecord[]
+  movements     InventoryMovement[]       @relation("movement_record")
 
   @@index([requestId])
   @@map("collection_records")
@@ -791,6 +795,136 @@ model OfflineSettlementRecord {
   @@index([collectionRecordId])
   @@index([payerOrgId, referenceNo])
   @@map("offline_settlement_records")
+}
+
+// ───────────────────────────── Inventory and offers (M3) ─────────────────────────────
+
+// §12 storage_locations: aggregator storage. Archive only.
+model StorageLocation {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  name       String
+  address    String
+  pincode    String
+  capacityKg Decimal?  @map("capacity_kg") @db.Decimal(14, 3)
+  ownership  String
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org  Organization   @relation(fields: [orgId], references: [id])
+  lots InventoryLot[]
+
+  @@index([orgId])
+  @@map("storage_locations")
+}
+
+// §10.3, §12 inventory_lots. Quantities (kg, NUMERIC(14,3)) change only through inv_apply_movement().
+model InventoryLot {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  orgId             String    @map("org_id") @db.Uuid
+  lotCode           String    @map("lot_code")
+  storageLocationId String    @map("storage_location_id") @db.Uuid
+  source            String    @default("collection")
+  ucoGrade          String?   @map("uco_grade")
+  quality           Json?
+  qtyReceived       Decimal   @default(0) @map("qty_received") @db.Decimal(14, 3)
+  qtyReturnedIn     Decimal   @default(0) @map("qty_returned_in") @db.Decimal(14, 3)
+  qtyReserved       Decimal   @default(0) @map("qty_reserved") @db.Decimal(14, 3)
+  qtySold           Decimal   @default(0) @map("qty_sold") @db.Decimal(14, 3)
+  qtyAdjusted       Decimal   @default(0) @map("qty_adjusted") @db.Decimal(14, 3)
+  qtyAvailable      Decimal   @default(0) @map("qty_available") @db.Decimal(14, 3)
+  status            String    @default("active")
+  parentLotIds      String[]  @default([]) @map("parent_lot_ids") @db.Uuid
+  quarantinedByKind String?   @map("quarantined_by_kind")
+  quarantinedBy     String?   @map("quarantined_by") @db.Uuid
+  quarantineReason  String?   @map("quarantine_reason")
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(6)
+  createdBy         String    @map("created_by") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org             Organization        @relation(fields: [orgId], references: [id])
+  storageLocation StorageLocation     @relation(fields: [storageLocationId], references: [id])
+  movements       InventoryMovement[]
+  offers          MarketplaceOffer[]
+
+  @@unique([orgId, lotCode])
+  @@index([orgId, status])
+  @@map("inventory_lots")
+}
+
+// §10.3, §10.5, §12 inventory_movements 🔒: the inventory ledger.
+model InventoryMovement {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  lotId                 String   @map("lot_id") @db.Uuid
+  type                  String
+  qtyKg                 Decimal  @map("qty_kg") @db.Decimal(14, 3)
+  collectionRecordId    String?  @map("collection_record_id") @db.Uuid
+  correctionRecordId    String?  @map("correction_record_id") @db.Uuid
+  correctionOriginLotId String?  @map("correction_origin_lot_id") @db.Uuid
+  correctionKind        String?  @map("correction_kind")
+  reasonCode            String?  @map("reason_code")
+  reason                String?
+  dealItemId            String?  @map("deal_item_id") @db.Uuid
+  disputeId             String?  @map("dispute_id") @db.Uuid
+  evidenceRefs          String[] @default([]) @map("evidence_refs") @db.Uuid
+  adminActionId         String?  @map("admin_action_id") @db.Uuid
+  actorId               String?  @map("actor_id") @db.Uuid
+  at                    DateTime @default(now()) @db.Timestamptz(6)
+
+  lot              InventoryLot      @relation(fields: [lotId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  collectionRecord CollectionRecord? @relation("movement_record", fields: [collectionRecordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([lotId, at])
+  @@index([collectionRecordId])
+  @@map("inventory_movements")
+}
+
+// §10.5, §12 collection_losses 🔒 (written by M6 dispute resolutions).
+model CollectionLoss {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  aggregatorOrgId    String   @map("aggregator_org_id") @db.Uuid
+  collectionRecordId String   @map("collection_record_id") @db.Uuid
+  correctionRecordId String   @map("correction_record_id") @db.Uuid
+  originLotId        String   @map("origin_lot_id") @db.Uuid
+  qtyKg              Decimal  @map("qty_kg") @db.Decimal(14, 3)
+  reasonCode         String   @map("reason_code")
+  reason             String
+  disputeId          String   @map("dispute_id") @db.Uuid
+  adminActionId      String   @map("admin_action_id") @db.Uuid
+  fraudFlagId        String?  @map("fraud_flag_id") @db.Uuid
+  at                 DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([aggregatorOrgId])
+  @@map("collection_losses")
+}
+
+// §11.12, §12 marketplace_offers.
+model MarketplaceOffer {
+  id                        String    @id @default(uuid(7)) @db.Uuid
+  sellerOrgId               String    @map("seller_org_id") @db.Uuid
+  lotId                     String    @map("lot_id") @db.Uuid
+  qtyOffered                Decimal   @map("qty_offered") @db.Decimal(14, 3)
+  minOrderKg                Decimal?  @map("min_order_kg") @db.Decimal(14, 3)
+  indicativePricePaisePerKg BigInt    @map("indicative_price_paise_per_kg")
+  quality                   Json?
+  deliveryTerms             String?   @map("delivery_terms")
+  district                  String?
+  validUntil                DateTime  @map("valid_until") @db.Timestamptz(6)
+  status                    String    @default("draft")
+  createdBy                 String    @map("created_by") @db.Uuid
+  publishedAt               DateTime? @map("published_at") @db.Timestamptz(6)
+  closedAt                  DateTime? @map("closed_at") @db.Timestamptz(6)
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  seller Organization @relation(fields: [sellerOrgId], references: [id])
+  lot    InventoryLot @relation(fields: [lotId], references: [id])
+
+  @@index([status, district])
+  @@index([lotId])
+  @@map("marketplace_offers")
 }
 
 // Registry of append-only (🔒) tables, maintained by ucoex_make_append_only() in migrations. Read-only for the app.
