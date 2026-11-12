@@ -1,5 +1,6 @@
 'use client';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, refresh, setAccessToken } from '@/lib/api';
 
@@ -9,6 +10,8 @@ interface Me {
   status: string;
   email_verified: boolean;
   platform_roles: string[];
+  mfa_enabled?: boolean;
+  session_mfa_verified?: boolean;
   organizations: { org_id: string; org_type: string; legal_name: string; role: string; verification_status: string; status: string }[];
 }
 
@@ -59,6 +62,26 @@ export default function Dashboard() {
     }
   }
 
+  const [mfa, setMfa] = useState<{ secret: string } | null>(null);
+  async function setupMfa() {
+    setError(null);
+    try { setMfa(await api<{ secret: string }>('/auth/mfa/setup', { method: 'POST' })); } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Something went wrong.');
+    }
+  }
+  async function enableMfa(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const code = String(new FormData(e.currentTarget).get('code'));
+    setBusy(true);
+    try {
+      await api('/auth/mfa/enable', { method: 'POST', body: JSON.stringify({ code }) });
+      setMfa(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Something went wrong.');
+    } finally { setBusy(false); }
+  }
+
   async function logout() {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
     setAccessToken(null);
@@ -79,6 +102,25 @@ export default function Dashboard() {
 
       {!me.email_verified && <p className="card error">Verify your email address before you can create an organization.</p>}
 
+      {me.platform_roles.length > 0 && (
+        <section className="card flex flex-wrap items-center justify-between gap-2">
+          <span>COSMY staff{me.session_mfa_verified ? '' : ' — sign in again with your authenticator code to use the console'}</span>
+          <Link className="btn" href="/admin">Open COSMY console</Link>
+        </section>)}
+
+      <section className="card space-y-2">
+        <h2 className="font-semibold">Two-factor authentication</h2>
+        {me.mfa_enabled ? <p className="text-sm">Enabled. You will be asked for an authenticator code when you sign in.</p> : mfa ? (
+          <form onSubmit={enableMfa} className="space-y-2 text-sm">
+            <p>Add this key to your authenticator app, then enter the 6-digit code it shows.</p>
+            <code className="block break-all">{mfa.secret}</code>
+            <div className="flex gap-2"><input className="input" name="code" required pattern="\d{6}" inputMode="numeric" aria-label="Authenticator code" />
+              <button className="btn" disabled={busy}>Enable</button></div>
+          </form>) : (
+          <button className="btn" disabled={busy} onClick={setupMfa}>Set up an authenticator app</button>)}
+        {!me.mfa_enabled && me.platform_roles.length > 0 && <p className="text-sm">COSMY staff must use two-factor authentication.</p>}
+      </section>
+
       <section className="card">
         <h2 className="font-semibold">Your organizations</h2>
         {me.organizations.length === 0 ? (
@@ -87,14 +129,15 @@ export default function Dashboard() {
           <ul className="mt-3 divide-y" style={{ borderColor: 'var(--border)' }}>
             {me.organizations.map((o) => (
               <li key={o.org_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <span><strong>{o.legal_name}</strong> <span className="muted text-sm">· {o.org_type} · {o.role.replace('org_', '')}</span></span>
+                <span><strong>{o.legal_name}</strong> <span className="muted text-sm">· {o.org_type} · {o.role.replace('org_', '').replace(/_/g, ' ')}</span></span>
                 <span className="flex items-center gap-2">
+                  <Link className="text-sm underline" href={`/org?org=${o.org_id}`}>{o.role === 'org_owner' ? 'Manage' : 'Open'}</Link>
                   {o.org_type !== 'buyer' && o.verification_status === 'verified' &&
-                    <a className="text-sm underline" href={`/collections?org=${o.org_id}`}>Collections</a>}
+                    <Link className="text-sm underline" href={`/collections?org=${o.org_id}`}>Collections</Link>}
                   {o.org_type === 'aggregator' && o.verification_status === 'verified' && o.role !== 'collection_agent' &&
-                    <a className="text-sm underline" href={`/inventory?org=${o.org_id}`}>Inventory</a>}
-                  {o.org_type !== 'generator' && o.verification_status === 'verified' &&
-                    <a className="text-sm underline" href="/marketplace">Marketplace</a>}
+                    <Link className="text-sm underline" href={`/inventory?org=${o.org_id}`}>Inventory</Link>}
+                  {o.org_type !== 'generator' && o.verification_status === 'verified' && o.role !== 'collection_agent' &&
+                    <Link className="text-sm underline" href="/marketplace">Marketplace</Link>}
                   <span className="chip">{STATUS_LABEL[o.verification_status] ?? o.verification_status}</span>
                 </span>
               </li>

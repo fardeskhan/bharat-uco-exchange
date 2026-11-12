@@ -96,6 +96,17 @@ export class VerificationService {
 
   // ───────── agreement (§4.1: versioned participant agreement accepted before submission) ─────────
 
+  /** What the owner must accept (§4.1) and what was accepted — UAT defect UAT-03: the version was not discoverable. */
+  async agreementStatus(ctx: OrgContext) {
+    const current = await this.settings.get<string>('participant_agreement_version');
+    const where = { where: { orgId: ctx.orgId } };
+    const row = ctx.orgType === 'generator' ? await this.prisma.generator.findUnique(where)
+      : ctx.orgType === 'aggregator' ? await this.prisma.aggregator.findUnique(where)
+        : ctx.orgType === 'buyer' ? await this.prisma.buyer.findUnique(where) : null;
+    return { current_version: current, accepted_version: row?.agreementVersion ?? null, accepted_at: row?.agreementAcceptedAt ?? null,
+      accepted_current: row?.agreementVersion === current };
+  }
+
   async acceptAgreement(ctx: OrgContext, version: string, req: AppRequest) {
     if (ctx.roleCode !== 'org_owner') throw Errors.forbidden('Only the organization owner can accept the agreement.');
     const current = await this.settings.get<string>('participant_agreement_version');

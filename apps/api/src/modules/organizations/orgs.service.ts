@@ -179,7 +179,8 @@ export class OrgsService {
     });
     const roles = await this.prisma.role.findMany({ where: { id: { in: rows.map((r) => r.roleId) } } });
     const code = new Map(roles.map((r) => [r.id, r.code]));
-    return rows.map((m) => ({ id: m.id, role: code.get(m.roleId), status: m.status,
+    // user_id lets the owner pick an agent when scheduling a pickup (UAT-05); this list is owner-only (org:manage).
+    return rows.map((m) => ({ id: m.id, user_id: m.userId, role: code.get(m.roleId), status: m.status,
       name: m.user?.name ?? null, email: m.user?.email ?? m.invitedEmail, joined_at: m.joinedAt, invite_expires_at: m.inviteExpiresAt }));
   }
 

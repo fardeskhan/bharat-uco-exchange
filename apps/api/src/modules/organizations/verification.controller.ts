@@ -22,7 +22,8 @@ export class OrgVerificationController {
   @Get(':orgId/verification-checklist') @OrgPermission(null)
   async checklist(@Org() org: OrgContext) {
     const c = await this.verification.activeChecklist(org.orgType);
-    return { version: c.version, counsel_confirmed: Boolean(c.counselConfirmedAt), items: c.items };
+    return { version: c.version, counsel_confirmed: Boolean(c.counselConfirmedAt), items: c.items,
+      agreement: await this.verification.agreementStatus(org) };
   }
 
   @Get(':orgId/documents') @OrgPermission('org:manage')

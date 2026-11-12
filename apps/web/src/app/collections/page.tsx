@@ -56,6 +56,7 @@ export default function Collections() {
   const [rows, setRows] = useState<Col[]>([]);
   const [open, setOpen] = useState<Col | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
+  const [agents, setAgents] = useState<{ user_id: string; name: string | null; email: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,6 +82,10 @@ export default function Collections() {
     try {
       setRows(await api<Col[]>('/collections', { orgId: org.org_id }));
       if (org.org_type === 'generator' && org.role !== 'collection_agent') setSites(await api<Site[]>(`/orgs/${org.org_id}/sites`, { orgId: org.org_id }));
+      if (org.org_type === 'aggregator' && org.role === 'org_owner') {
+        const m = await api<{ user_id: string | null; role: string; status: string; name: string | null; email: string }[]>(`/orgs/${org.org_id}/members`, { orgId: org.org_id });
+        setAgents(m.filter((x) => x.role === 'collection_agent' && x.status === 'active' && x.user_id) as { user_id: string; name: string | null; email: string }[]);
+      }
     } catch (e) {
       setError(msg(e));
     }
@@ -145,6 +150,19 @@ export default function Collections() {
         evidence: [{ file_id: fileId, kind: 'scale_photo' }],
       }, true);
     }, 'Collection recorded. The generator will be asked to confirm.');
+  }
+
+  /** §10.4 ordinary correction (UAT-16): aggregator owner, only while the record awaits the generator. */
+  function correctRecord(e: FormEvent<HTMLFormElement>, rid: string) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const photo = f.get('photo') as File | null;
+    if (!photo || photo.size === 0) { setError('A scale photo is required for the corrected record.'); return; }
+    void act(async () => {
+      const fileId = await uploadPhoto(org!.org_id, photo);
+      await post(`/collections/${open!.id}/records/${rid}/supersede`, { qty: String(f.get('qty')).trim(), unit: String(f.get('unit')),
+        measurement_method: String(f.get('measurement_method')), reason: String(f.get('reason')).trim(), evidence: [{ file_id: fileId, kind: 'scale_photo' }] }, true);
+    }, 'Corrected record saved. The original stays on file; the generator must confirm the new figure.');
   }
 
   function reportPayout(e: FormEvent<HTMLFormElement>, rid: string) {
@@ -293,9 +311,24 @@ export default function Collections() {
                   <div><label className="label" htmlFor="date">Date</label><input className="input" type="date" id="date" name="date" required /></div>
                   <div><label className="label" htmlFor="from">From</label><input className="input" type="time" id="from" name="from" required /></div>
                   <div><label className="label" htmlFor="to">To</label><input className="input" type="time" id="to" name="to" required /></div>
-                  <div><label className="label" htmlFor="agent_user_id">Agent user ID</label><input className="input" id="agent_user_id" name="agent_user_id" required /></div>
+                  <div><label className="label" htmlFor="agent_user_id">Agent</label>
+                    {agents.length > 0 ? (
+                      <select className="input" id="agent_user_id" name="agent_user_id" required>
+                        {agents.map((a) => <option key={a.user_id} value={a.user_id}>{a.name ?? a.email}</option>)}
+                      </select>) : <input className="input" id="agent_user_id" name="agent_user_id" required placeholder="Agent user ID" />}</div>
                   <div><label className="label" htmlFor="vehicle_no">Vehicle</label><input className="input" id="vehicle_no" name="vehicle_no" /></div>
                   <div className="sm:col-span-5"><button className="btn" disabled={busy}>{open.status === 'scheduled' ? 'Reassign' : 'Schedule'}</button></div>
+                </form>)}
+              {current && org.role === 'org_owner' && open.status === 'collected' && current.status === 'pending_confirmation' && (
+                <form onSubmit={(e) => correctRecord(e, current.id)} className="grid gap-3 sm:grid-cols-5">
+                  <p className="muted text-xs sm:col-span-5">Correct the record before the generator confirms it. The original is kept and shown as superseded.</p>
+                  <div><label className="label" htmlFor="cqty">Correct quantity</label><input className="input" id="cqty" name="qty" required pattern="\d+(\.\d{1,3})?" /></div>
+                  <div><label className="label" htmlFor="cunit">Unit</label><select className="input" id="cunit" name="unit"><option value="kg">kg</option><option value="l">litres</option></select></div>
+                  <div><label className="label" htmlFor="cmethod">Scale</label><select className="input" id="cmethod" name="measurement_method">
+                    <option value="platform_scale">Platform scale</option><option value="hanging_scale">Hanging scale</option><option value="weighbridge">Weighbridge</option></select></div>
+                  <div><label className="label" htmlFor="creason">Reason</label><input className="input" id="creason" name="reason" required minLength={5} /></div>
+                  <div><label className="label" htmlFor="cphoto">Scale photo</label><input className="input" type="file" id="cphoto" name="photo" accept="image/jpeg,image/png,image/webp" required /></div>
+                  <div className="sm:col-span-5"><button className="btn" disabled={busy}>Save correction</button></div>
                 </form>)}
               {current && ['collected', 'confirmed', 'disputed'].includes(open.status) && (
                 <form onSubmit={(e) => reportPayout(e, current.id)} className="grid gap-3 sm:grid-cols-5">

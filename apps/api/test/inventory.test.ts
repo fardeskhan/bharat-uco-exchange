@@ -422,6 +422,8 @@ describe('M3 offers and marketplace (§11.12, §13.7)', () => {
     expect(JSON.stringify(card)).not.toContain(w.agg.id);
     expect(JSON.stringify(card)).not.toContain(l.lot_code);
     expect((await http(ctx).get(`${API}/marketplace/offers`).set(as(w.genOwner, w.gen.id))).body.error.code).toBe('ORG_TYPE_MISMATCH');
+    // UAT-17 regression: §5.2 — collection agents of an approved aggregator cannot browse offers.
+    expect((await http(ctx).get(`${API}/marketplace/offers`).set(as(w.agent, w.agg.id))).status).toBe(403);
     const u = await newUser(ctx, 'm3unv');
     const unv = await createOrg(ctx, u, 'buyer');
     expect((await http(ctx).get(`${API}/marketplace/offers`).set(as(u, unv.id))).body.error.code).toBe('ORG_NOT_VERIFIED');

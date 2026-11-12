@@ -179,6 +179,8 @@ export class OffersService {
       throw Errors.business('ORG_NOT_VERIFIED', 'Browsing offers needs a verified organization.');
     }
     if (ctx.orgType === 'generator') throw Errors.business('ORG_TYPE_MISMATCH', 'Offers are visible to buyers and approved aggregators.');
+    // §5.2 "Browse offers": collection agents — (UAT-17).
+    if (ctx.roleCode === 'collection_agent') throw Errors.forbidden('Collection agents cannot browse offers.');
     if (ctx.orgType === 'aggregator') {
       const agg = await this.prisma.aggregator.findUnique({ where: { orgId: ctx.orgId } });
       if (agg?.capabilityStatus !== 'approved') throw Errors.business('CAPABILITY_NOT_APPROVED', 'Browsing needs an approved capability.');

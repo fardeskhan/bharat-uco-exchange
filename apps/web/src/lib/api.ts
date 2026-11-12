@@ -8,9 +8,20 @@ export function setAccessToken(t: string | null): void {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public requestId?: string) {
-    super(message);
+  constructor(public status: number, public code: string, message: string, public requestId?: string, public details?: unknown) {
+    super(message + describeDetails(details));
   }
+}
+
+/** UAT-06: show what the API says is missing (e.g. `{ missing: [...] }`) instead of a generic sentence. */
+function describeDetails(details: unknown): string {
+  if (!details || typeof details !== 'object') return '';
+  const d = details as Record<string, unknown>;
+  const list = Array.isArray(d.missing) ? d.missing : Array.isArray(d.problems) ? d.problems : Array.isArray(details) ? (details as unknown[]) : null;
+  if (!list || list.length === 0) return '';
+  const items = list.map((x) => (typeof x === 'string' ? x : (x as { message?: string; path?: string; code?: string }).message
+    ? `${(x as { path?: string }).path ? `${(x as { path?: string }).path}: ` : ''}${(x as { message?: string }).message}` : JSON.stringify(x)));
+  return ` (${items.join('; ')})`;
 }
 
 function csrfCookie(): string | undefined {
@@ -41,7 +52,7 @@ export async function apiBlob(path: string, init: RequestInit & { orgId?: string
   if (res.status === 401 && (await refresh())) res = await raw(path, init);
   if (!res.ok) {
     const e = (await res.json().catch(() => null))?.error ?? {};
-    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id);
+    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id, e.details);
   }
   return res.blob();
 }
@@ -52,7 +63,7 @@ export async function api<T>(path: string, init: RequestInit & { orgId?: string;
   const body = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     const e = body?.error ?? {};
-    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id);
+    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id, e.details);
   }
   return body as T;
 }
