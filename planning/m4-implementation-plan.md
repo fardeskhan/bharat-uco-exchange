@@ -104,7 +104,7 @@ The approval was given on a summary; these conditions bind the implementation.
 | SPEC-34 | Commission posting is needed by M4 determinations but the ledger is M5 | AD-1 |
 | SPEC-35 | No approved commission rule exists (B2/B3 pending) | AD-2: refuse with `COMMISSION_RULE_MISSING`; never seed an active rule |
 | SPEC-36 | `GET /deals/{id}/statement.pdf` needs a PDF renderer | Defer to M7 with the reports; `GET /deals/{id}` already exposes every value the statement shows |
-| SPEC-37 | Related-party block: "share a member or an owner PAN" — "owner PAN" undefined | Block on any shared active member user, equal org `pan_hash`, or equal beneficial-owner PAN hash; also raise the TM-I6 fraud flag |
+| SPEC-37 | Related-party block: "share a member or an owner PAN" — "owner PAN" undefined | **Not approved as policy (see §2a).** Three separately switchable *candidate* checks (`shared_member`, `same_org_pan`, `same_beneficial_owner_pan`) under the provisional setting `related_party_checks`; pending COSMY and CA/legal review. The TM-I6 fraud flag is raised from the compliance module, which `dealpass` may not call (§16.3), so it is deferred to the increment that wires the proposal endpoint |
 | SPEC-38 | "A one-sided cancel request goes to admin review" — no admin endpoint is specified | M4 records it (`cancel_request` confirmation), flags the deal for the Compliance queue and notifies; resolution is an ordinary dispute in M6. No automatic cancellation |
 | SPEC-39 | `deal_versions`: "price within the configured sanity band" — no setting exists | No band enforced until COSMY defines one (would be a new P-parameter); record it |
 | SPEC-40 | Can an approved aggregator buy from another aggregator's offer (§13.7 browse allows it)? | Allow buyer = verified buyer **or** approved aggregator, as §11.13 (create) states; never the seller's own org |
@@ -141,6 +141,36 @@ Lifecycles added to `@ucoex/shared`: `DEAL_LIFECYCLE`, `DEAL_QUALITY_LIFECYCLE`,
 6. Claim window, waiver, completion, jobs (P-01, P-03, P-09, hourly completion), deal settlements, contacts, related-party block.
 7. Web UI; browser UAT.
 8. Full verification on Node 22 (API + shared, lint, typecheck, builds, audits, migrations, drift); report `planning/reports/m4.md` with the decision and deviation registers; separate commit.
+
+## 7. Increment 1 (authorised 12 Nov 2026; later increments are not authorised)
+
+**In Increment 1**
+- Register SPEC-34–40 with their approved interpretations and the unresolved policy gaps.
+- **Schema** (migration `…_m4_dealpass`, its own commit) for all eight tables:
+  - constraints per §12 and §9.4: D1/D4 uniques, method CHECKs, `buyer_org_id <> seller_org_id`, ledger uniques;
+  - append-only registration;
+  - `commission_post_entry()` (SECURITY DEFINER) as the only ledger writer — the app role has no INSERT on `commission_ledger` and cannot write obligation caches;
+  - a `deal_passes` guard trigger refusing status changes the §11.13 graph does not allow, and changes to party or identity columns;
+  - `commission_rules.test_only`, plus validation references and an exclusion constraint against overlapping active rules (`btree_gist`).
+- **Lifecycles** in `@ucoex/shared`, with the generated L-01 tests and the L-02 DB alignment test (separate commit):
+  - `DEAL_LIFECYCLE` (all of §11.13 as data);
+  - `DEAL_QUALITY_LIFECYCLE`;
+  - `COMMISSION_OBLIGATION_LIFECYCLE` — §11.15 states; transitions limited to the M4 ones (`accrue`, `repost`, `reverse_unaccrued`). Invoice, payment, waiver and write-off transitions are M5.
+- **Version hash** `dealpass-hash-v1`: canonicaliser and verifier in `@ucoex/shared`, with golden tests. It is not yet wired to an accept endpoint (Increment 2).
+- **Commission rules:**
+  - `POST /admin/commission/rules` creates a `pending_approval` rule and a `commission.rule_activate` action;
+  - approval activates it; rejection returns it to `draft`;
+  - a non-test rule needs a commercial-validation reference and a CA-validation reference, or the proposal is refused;
+  - test-only rules are allowed only when `APP_ENV` is `local` or `test`;
+  - the resolver fails closed with `COMMISSION_RULE_MISSING`;
+  - `GET /admin/commission/rules`.
+- **Obligations and determination posting:**
+  - `CommissionService.createObligations()` (rule snapshot, `treatment` from `is_cosmy_internal_unit`);
+  - `DeterminationService.post()` following §9.4 steps 1–6 for the methods M4 produces (`tolerance_rule`, `mutual_agreement`, `undisputed_minimum`, `price_adjustment`). Methods that need a dispute resolution (`dispute_resolution`, `appeal_outcome`, `return`) are refused until M6.
+- **Read-only party endpoints** for the isolation tests: `GET /deals/{id}`, `/deals/{id}/versions`, `/deals/{id}/determinations`, `GET /commission/obligations`.
+- **Related-party candidate checks** as a service under the provisional `related_party_checks` setting. Not yet called by an endpoint.
+
+**Not in Increment 1:** propose, counter, accept, reserve, contacts, dispatch, receive, quality, amendments, the claim window, completion, jobs, settlements and the web UI (Increment 2 onwards). Also nothing from M5 or M6.
 
 **Nothing in M4 will:**
 - release a reservation automatically;

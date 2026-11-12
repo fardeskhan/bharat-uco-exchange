@@ -209,6 +209,9 @@ model Organization {
   storageLocations   StorageLocation[]
   inventoryLots      InventoryLot[]
   offers             MarketplaceOffer[]
+  buyerDeals         DealPass[]                 @relation("deal_buyer")
+  sellerDeals        DealPass[]                 @relation("deal_seller")
+  obligations        CommissionObligation[]     @relation("obligation_obligor")
 
   @@index([orgType, verificationStatus])
   @@index([pincode])
@@ -866,6 +869,7 @@ model InventoryLot {
   storageLocation StorageLocation     @relation(fields: [storageLocationId], references: [id])
   movements       InventoryMovement[]
   offers          MarketplaceOffer[]
+  dealItems       DealItem[]
 
   @@unique([orgId, lotCode])
   @@index([orgId, status])
@@ -939,10 +943,271 @@ model MarketplaceOffer {
 
   seller Organization @relation(fields: [sellerOrgId], references: [id])
   lot    InventoryLot @relation(fields: [lotId], references: [id])
+  deals  DealPass[]
 
   @@index([status, district])
   @@index([lotId])
   @@map("marketplace_offers")
+}
+
+// ───────────────────────────── DealPass (M4, §9.1–§9.4, §11.13, §12) ─────────────────────────────
+
+// §12 deal_passes: deal identity and status. Status changes are checked against §11.13 by a DB guard trigger.
+model DealPass {
+  id                     String    @id @default(uuid(7)) @db.Uuid
+  dealCode               String    @unique @map("deal_code")
+  buyerOrgId             String    @map("buyer_org_id") @db.Uuid
+  sellerOrgId            String    @map("seller_org_id") @db.Uuid
+  aggregatorOrgId        String?   @map("aggregator_org_id") @db.Uuid
+  offerId                String    @map("offer_id") @db.Uuid
+  currentVersionId       String?   @map("current_version_id") @db.Uuid
+  acceptedVersionId      String?   @map("accepted_version_id") @db.Uuid
+  status                 String    @default("negotiating")
+  qualityStatus          String    @default("pending") @map("quality_status")
+  disputeHold            Boolean   @default(false) @map("dispute_hold")
+  confirmationOverdueAt  DateTime? @map("confirmation_overdue_at") @db.Timestamptz(6)
+  ewayBillMissingAt      DateTime? @map("eway_bill_missing_at") @db.Timestamptz(6)
+  ewayBillModeAtDispatch String?   @map("eway_bill_mode_at_dispatch")
+  settlementStatus       String    @default("not_reported") @map("settlement_status")
+  currentDeterminationId String?   @map("current_determination_id") @db.Uuid
+  finalQtyKg             Decimal?  @map("final_qty_kg") @db.Decimal(14, 3)
+  // SPEC-38: a one-sided cancel request is a Compliance-queue flag; it never cancels by itself.
+  cancelRequestedAt      DateTime? @map("cancel_requested_at") @db.Timestamptz(6)
+  cancelRequestedByOrgId String?   @map("cancel_requested_by_org_id") @db.Uuid
+  createdBy              String    @map("created_by") @db.Uuid
+  acceptedAt             DateTime? @map("accepted_at") @db.Timestamptz(6)
+  dispatchedAt           DateTime? @map("dispatched_at") @db.Timestamptz(6)
+  receivedAt             DateTime? @map("received_at") @db.Timestamptz(6)
+  claimWindowEndsAt      DateTime? @map("claim_window_ends_at") @db.Timestamptz(6)
+  quantityFinalAt        DateTime? @map("quantity_final_at") @db.Timestamptz(6)
+  completedAt            DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  buyer                Organization                @relation("deal_buyer", fields: [buyerOrgId], references: [id])
+  seller               Organization                @relation("deal_seller", fields: [sellerOrgId], references: [id])
+  offer                MarketplaceOffer            @relation(fields: [offerId], references: [id])
+  currentVersion       DealVersion?                @relation("deal_current_version", fields: [currentVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  acceptedVersion      DealVersion?                @relation("deal_accepted_version", fields: [acceptedVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentDetermination DealQuantityDetermination?  @relation("deal_current_determination", fields: [currentDeterminationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  versions             DealVersion[]               @relation("deal_versions")
+  confirmations        DealConfirmation[]
+  items                DealItem[]
+  determinations       DealQuantityDetermination[] @relation("deal_determinations")
+  obligations          CommissionObligation[]
+
+  @@index([buyerOrgId, status])
+  @@index([sellerOrgId, status])
+  @@index([status, claimWindowEndsAt])
+  @@map("deal_passes")
+}
+
+// §12 deal_versions 🔒: immutable terms. content_hash = SHA-256 of the dealpass-hash-v1 canonical form (AD-5).
+model DealVersion {
+  id                           String    @id @default(uuid(7)) @db.Uuid
+  dealId                       String    @map("deal_id") @db.Uuid
+  versionNo                    Int       @map("version_no")
+  kind                         String
+  parentVersionId              String?   @map("parent_version_id") @db.Uuid
+  proposedByOrgId              String?   @map("proposed_by_org_id") @db.Uuid
+  proposedByUserId             String?   @map("proposed_by_user_id") @db.Uuid
+  terms                        Json
+  qtyKg                        Decimal   @map("qty_kg") @db.Decimal(14, 3)
+  toleranceBps                 Int       @map("tolerance_bps")
+  pricePaisePerKg              BigInt    @map("price_paise_per_kg")
+  taxableValuePaise            BigInt    @map("taxable_value_paise")
+  gstFields                    Json      @map("gst_fields")
+  buyerCommissionRuleSnapshot  Json      @map("buyer_commission_rule_snapshot")
+  sellerCommissionRuleSnapshot Json      @map("seller_commission_rule_snapshot")
+  estBuyerCommissionPaise      BigInt    @map("est_buyer_commission_paise")
+  estSellerCommissionPaise     BigInt    @map("est_seller_commission_paise")
+  expiresAt                    DateTime  @map("expires_at") @db.Timestamptz(6)
+  contentHash                  String    @map("content_hash")
+  hashVersion                  String    @map("hash_version")
+  adminActionId                String?   @map("admin_action_id") @db.Uuid
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deal                DealPass                    @relation("deal_versions", fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  parent              DealVersion?                @relation("version_parent", fields: [parentVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children            DealVersion[]               @relation("version_parent")
+  currentOf           DealPass[]                  @relation("deal_current_version")
+  acceptedOf          DealPass[]                  @relation("deal_accepted_version")
+  confirmations       DealConfirmation[]
+  items               DealItem[]
+  basisOfDeterminations DealQuantityDetermination[] @relation("determination_basis")
+
+  @@unique([dealId, versionNo])
+  @@map("deal_versions")
+}
+
+// §12 deal_confirmations 🔒: every party action, with what the user saw.
+model DealConfirmation {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  dealId            String   @map("deal_id") @db.Uuid
+  dealVersionId     String   @map("deal_version_id") @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  type              String
+  determinationId   String?  @map("determination_id") @db.Uuid
+  confirmedValues   Json?    @map("confirmed_values")
+  reasonCode        String?  @map("reason_code")
+  reason            String?
+  dealStatusAtAction String  @map("deal_status_at_action")
+  contentHashSeen   String?  @map("content_hash_seen")
+  termsVersion      String?  @map("terms_version")
+  ip                String?
+  uaHash            String?  @map("ua_hash")
+  at                DateTime @default(now()) @db.Timestamptz(6)
+
+  deal          DealPass                   @relation(fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  version       DealVersion                @relation(fields: [dealVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  determination DealQuantityDetermination? @relation(fields: [determinationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([dealId, type])
+  @@map("deal_confirmations")
+}
+
+// §12 deal_items: which lots, and how much from each, are allocated (traceability).
+model DealItem {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  dealId             String   @map("deal_id") @db.Uuid
+  dealVersionId      String   @map("deal_version_id") @db.Uuid
+  lotId              String   @map("lot_id") @db.Uuid
+  qtyKg              Decimal  @map("qty_kg") @db.Decimal(14, 3)
+  reserveMovementId  String?  @map("reserve_movement_id") @db.Uuid
+  dispatchMovementId String?  @map("dispatch_movement_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deal    DealPass     @relation(fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  version DealVersion  @relation(fields: [dealVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lot     InventoryLot @relation(fields: [lotId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([lotId])
+  @@index([dealId])
+  @@map("deal_items")
+}
+
+// §9.4, §12 deal_quantity_determinations 🔒: the only basis for commission accrual. Written only by post_determination.
+model DealQuantityDetermination {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  dealId          String   @map("deal_id") @db.Uuid
+  method          String
+  finalQtyKg      Decimal  @map("final_qty_kg") @db.Decimal(14, 3)
+  keptQtyKg       Decimal? @map("kept_qty_kg") @db.Decimal(14, 3)
+  returnedQtyKg   Decimal? @map("returned_qty_kg") @db.Decimal(14, 3)
+  dispatchedQtyKg Decimal? @map("dispatched_qty_kg") @db.Decimal(14, 3)
+  receivedQtyKg   Decimal? @map("received_qty_kg") @db.Decimal(14, 3)
+  basisVersionId  String?  @map("basis_version_id") @db.Uuid
+  pricePaisePerKg BigInt   @map("price_paise_per_kg")
+  qualityOutcome  String?  @map("quality_outcome")
+  isProvisional   Boolean  @default(false) @map("is_provisional")
+  evidenceRefs    String[] @default([]) @map("evidence_refs") @db.Uuid
+  rationale       String?
+  disputeId       String?  @map("dispute_id") @db.Uuid
+  adminActionId   String?  @unique @map("admin_action_id") @db.Uuid
+  supersedesId    String?  @unique @map("supersedes_id") @db.Uuid
+  createdBy       String?  @map("created_by") @db.Uuid
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  deal          DealPass                   @relation("deal_determinations", fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  basisVersion  DealVersion?               @relation("determination_basis", fields: [basisVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes    DealQuantityDetermination? @relation("determination_chain", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy  DealQuantityDetermination? @relation("determination_chain")
+  currentOf     DealPass[]                 @relation("deal_current_determination")
+  confirmations DealConfirmation[]
+  ledgerEntries CommissionLedgerEntry[]
+
+  @@index([dealId, at])
+  @@map("deal_quantity_determinations")
+}
+
+// ───────────────────────────── Commission, Category C (M4 minimum: rules, obligations, accrual/reversal) ─────────────────────────────
+
+// §12 commission_rules: versioned, effective-dated, activated only by maker-checker (AD-2, SPEC-35). No rule is seeded.
+model CommissionRule {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  side                    String
+  scope                   String
+  orgId                   String?   @map("org_id") @db.Uuid
+  basis                   String    @default("taxable_value_excl_gst")
+  rateBps                 Int       @map("rate_bps")
+  minPaise                BigInt?   @map("min_paise")
+  maxPaise                BigInt?   @map("max_paise")
+  gstRateBps              Int?      @map("gst_rate_bps")
+  sacCode                 String?   @map("sac_code")
+  effectiveFrom           DateTime  @map("effective_from") @db.Timestamptz(6)
+  effectiveTo             DateTime? @map("effective_to") @db.Timestamptz(6)
+  status                  String    @default("draft")
+  adminActionId           String?   @map("admin_action_id") @db.Uuid
+  // AD-2 condition: test-only rules exist only for synthetic development (APP_ENV local/test).
+  testOnly                Boolean   @default(false) @map("test_only")
+  commercialValidationRef String?   @map("commercial_validation_ref")
+  caValidationRef         String?   @map("ca_validation_ref")
+  supersedesRuleId        String?   @map("supersedes_rule_id") @db.Uuid
+  createdBy               String    @map("created_by") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([side, scope, status])
+  @@map("commission_rules")
+}
+
+// §12 commission_obligations: one per deal × side. Caches are written only by commission_post_entry().
+model CommissionObligation {
+  id                        String    @id @default(uuid(7)) @db.Uuid
+  dealId                    String    @map("deal_id") @db.Uuid
+  side                      String
+  obligorOrgId              String    @map("obligor_org_id") @db.Uuid
+  treatment                 String
+  ruleSnapshot              Json      @map("rule_snapshot")
+  status                    String    @default("pending")
+  disputeHold               Boolean   @default(false) @map("dispute_hold")
+  invoiceCorrectionRequired Boolean   @default(false) @map("invoice_correction_required")
+  accruedPaise              BigInt    @default(0) @map("accrued_paise")
+  balancePaise              BigInt    @default(0) @map("balance_paise")
+  activeInvoiceLineId       String?   @map("active_invoice_line_id") @db.Uuid
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  deal    DealPass                @relation(fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  obligor Organization            @relation("obligation_obligor", fields: [obligorOrgId], references: [id])
+  entries CommissionLedgerEntry[]
+
+  @@unique([dealId, side])
+  @@index([obligorOrgId, status])
+  @@map("commission_obligations")
+}
+
+// §9.8, §12 commission_ledger 🔒: the receivable ledger. Written only by commission_post_entry() (no app-role INSERT).
+model CommissionLedgerEntry {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  obligationId    String   @map("obligation_id") @db.Uuid
+  dealId          String   @map("deal_id") @db.Uuid
+  side            String
+  obligorOrgId    String   @map("obligor_org_id") @db.Uuid
+  entryType       String   @map("entry_type")
+  amountPaise     BigInt   @map("amount_paise")
+  gstPaise        BigInt   @default(0) @map("gst_paise")
+  currency        String   @default("INR")
+  basisPaise      BigInt?  @map("basis_paise")
+  taxTreatment    Json?    @map("tax_treatment")
+  determinationId String?  @map("determination_id") @db.Uuid
+  reversesEntryId String?  @unique @map("reverses_entry_id") @db.Uuid
+  allocationId    String?  @map("allocation_id") @db.Uuid
+  documentRef     String?  @map("document_ref")
+  adminActionId   String?  @map("admin_action_id") @db.Uuid
+  reasonCode      String?  @map("reason_code")
+  note            String?
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  obligation    CommissionObligation       @relation(fields: [obligationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  determination DealQuantityDetermination? @relation(fields: [determinationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reverses      CommissionLedgerEntry?     @relation("ledger_reversal", fields: [reversesEntryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reversedBy    CommissionLedgerEntry?     @relation("ledger_reversal")
+
+  @@index([obligationId, at])
+  @@index([dealId])
+  @@map("commission_ledger")
 }
 
 // Registry of append-only (🔒) tables, maintained by ucoex_make_append_only() in migrations. Read-only for the app.

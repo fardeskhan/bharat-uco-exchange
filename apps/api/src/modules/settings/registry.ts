@@ -59,6 +59,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'participant_agreement_version', category: 'operational', source: '§4.1, G2-L1', validate: (v) => typeof v === 'string' && /^[a-z0-9.-]{3,40}$/.test(v) },
   { key: 'release_a_go_live', category: 'platform', source: '§3.5 G2, GATE-01/GATE-03', validate: bool },
   { key: 'release_b_go_live', category: 'platform', source: '§3.5 G3, GATE-02', validate: bool },
+  // SPEC-37 (PROVISIONAL): candidate related-party checks, each switched on or off. Not an approved legal definition.
+  { key: 'related_party_checks', category: 'operational', source: 'SPEC-37 (provisional), §4.3, TM-I6', validate: (v) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+    && Object.keys(v).sort().join(',') === 'same_beneficial_owner_pan,same_org_pan,shared_member'
+    && Object.values(v).every((x) => typeof x === 'boolean') },
 ];
 
 export const SETTINGS_BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));
