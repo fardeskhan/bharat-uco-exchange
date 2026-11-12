@@ -239,14 +239,18 @@ describe('commission_rules (AD-2, SPEC-35): fail closed in the database', () => 
 
   it('the app role cannot create an active rule, activate one without its maker-checker action, change proposed terms or delete', async () => {
     await expect(ctx.appDb.commissionRule.create({ data: rule({ status: 'active', adminActionId: crypto.randomUUID() }) })).rejects.toThrow(/RULE_GUARD/);
-    const r = await ctx.appDb.commissionRule.create({ data: rule({ effectiveFrom: new Date('2031-01-01T00:00:00Z') }) });
+    // Scoped to this file's own buyer org so no other test file's active rule (same run database) shares the exclusion key.
+    const r = await ctx.appDb.commissionRule.create({ data: rule({ scope: 'org', orgId: w.buyer.id, effectiveFrom: new Date('2031-01-01T00:00:00Z') }) });
     await expect(ctx.appDb.commissionRule.update({ where: { id: r.id }, data: { rateBps: 5000 } })).rejects.toThrow(/RULE_GUARD/);
     await expect(ctx.appDb.commissionRule.update({ where: { id: r.id }, data: { status: 'active', adminActionId: crypto.randomUUID() } }))
       .rejects.toThrow(/RULE_GUARD/);
     const action = await ctx.owner.adminAction.create({ data: { actionType: 'commission.rule_activate', targetType: 'commission_rule', targetId: r.id,
       payload: {}, reason: 'schema test fixture', makerId: w.buyerOwner.userId, status: 'pending' } });
-    await ctx.appDb.commissionRule.update({ where: { id: r.id }, data: { status: 'active', adminActionId: action.id } });
-    await ctx.owner.adminAction.update({ where: { id: action.id }, data: { status: 'rejected' } }); // leave no pending fixture action
+    try {
+      await ctx.appDb.commissionRule.update({ where: { id: r.id }, data: { status: 'active', adminActionId: action.id } });
+    } finally {
+      await ctx.owner.adminAction.update({ where: { id: action.id }, data: { status: 'rejected' } }); // never leave a pending fixture action
+    }
     await expect(ctx.appDb.commissionRule.update({ where: { id: r.id }, data: { status: 'draft' } })).rejects.toThrow(/RULE_GUARD/);
     await expect(ctx.appDb.$executeRawUnsafe(`DELETE FROM commission_rules WHERE id = '${r.id}'`)).rejects.toThrow(/permission denied/);
   });

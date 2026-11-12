@@ -74,6 +74,7 @@ export class AdminActionsService {
       if (!mayPropose) {
         throw Errors.forbidden('Your role cannot propose this action.');
       }
+      if (def.prepare) payload = await def.prepare(payload, makerId, tx); // IMPL-29: target created atomically with its action
       if (def.validate) {
         try {
           await def.validate(payload, tx);

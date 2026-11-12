@@ -21,6 +21,14 @@ import { InventoryActions } from './modules/inventory/inventory-actions';
 import { AdminInventoryController, LotsController, StorageController } from './modules/inventory/inventory.controller';
 import { InventoryService } from './modules/inventory/inventory.service';
 import { MarketplaceController, OffersController, OffersService } from './modules/marketplace/offers.service';
+import { CommissionActions } from './modules/commission/commission-actions';
+import { AdminCommissionController, CommissionController } from './modules/commission/commission.controller';
+import { CommissionRulesService } from './modules/commission/commission-rules.service';
+import { CommissionService } from './modules/commission/commission.service';
+import { DealsController } from './modules/dealpass/deals.controller';
+import { DeterminationService } from './modules/dealpass/determination.service';
+import { RelatedPartyService } from './modules/dealpass/related-party.service';
+import { VersionHashService } from './modules/dealpass/version-hash.service';
 import { AdminFilesController, FilesController } from './modules/files/files.controller';
 import { OrgActions } from './modules/organizations/org-actions';
 import { AdminVerificationController, OrgVerificationController } from './modules/organizations/verification.controller';
@@ -59,6 +67,7 @@ export class AppModule {
         AdminVerificationController, AdminFilesController, FraudFlagsController, AdminOnboardingController,
         CollectionsController, CollectionExportsController, AdminCollectionsController, CollectionSettlementsController, SettlementsController,
         StorageController, LotsController, AdminInventoryController, OffersController, MarketplaceController,
+        DealsController, CommissionController, AdminCommissionController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -92,6 +101,12 @@ export class AppModule {
         InventoryService,
         InventoryActions,
         OffersService,
+        CommissionRulesService,
+        CommissionService,
+        CommissionActions,
+        DeterminationService,
+        VersionHashService,
+        RelatedPartyService,
         // Guard order matters: IP rate limit → authentication → org/staff policy (§5.1).
         { provide: APP_GUARD, useClass: IpRateLimitGuard },
         { provide: APP_GUARD, useClass: AuthGuard },

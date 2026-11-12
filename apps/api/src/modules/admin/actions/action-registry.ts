@@ -44,6 +44,12 @@ export interface ActionDefinition<P = unknown> {
   partyOrgIds: (payload: P, tx: Tx) => Promise<string[]>;
   /** People who may never approve this action besides the maker (e.g. the grantee of a role). */
   excludedUserIds?: (payload: P) => string[];
+  /**
+   * IMPL-29: optional step run inside the proposal transaction, after the maker check and before validate(). It may create the
+   * record the action targets (e.g. a pending_approval commission rule) and returns the final payload, so the record and its
+   * action are created atomically — never a target without an action, or an action without its target.
+   */
+  prepare?: (payload: P, makerId: string, tx: Tx) => Promise<P>;
   /** Pre-flight checks at proposal time (e.g. the target exists, the transition is allowed now). */
   validate?: (payload: P, tx: Tx) => Promise<void>;
   /**
