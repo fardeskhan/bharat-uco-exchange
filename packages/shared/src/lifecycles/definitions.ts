@@ -147,5 +147,70 @@ export const OFFER_LIFECYCLE = defineLifecycle({
   ],
 });
 
+// §11.13 DealPass (deal_passes.status). Every status-changing row of the §11.13 table, as data. The same graph is enforced for
+// the app role by the deal_passes guard trigger (migration 20261112160000_m4_dealpass); a generated API test keeps them equal.
+// Not status transitions (so not here): amendments (a new version; the status is unchanged), dispute_hold, confirmation_overdue_at,
+// claim waivers and the claim-window flag (§11.13 "(flag)" rows).
+export const DEAL_LIFECYCLE = defineLifecycle({
+  entity: 'deal',
+  table: 'deal_passes',
+  column: 'status',
+  states: ['negotiating', 'accepted', 'dispatched', 'received', 'quantity_final', 'completed',
+    'rejected', 'expired', 'withdrawn', 'cancelled', 'voided'] as const,
+  transitions: [
+    { event: 'counter', from: ['negotiating'], to: 'negotiating', actor: 'Counterparty (deal:propose)', audit: 'deal.countered' },
+    { event: 'accept', from: ['negotiating'], to: 'accepted', actor: 'Both owners (deal:accept), same version and hash', audit: 'deal.accepted' },
+    { event: 'reject', from: ['negotiating'], to: 'rejected', actor: 'Counterparty', audit: 'deal.rejected' },
+    { event: 'expire', from: ['negotiating'], to: 'expired', actor: 'Sys (version expires_at, P-01)', audit: 'deal.expired' },
+    { event: 'withdraw', from: ['negotiating'], to: 'withdrawn', actor: 'Proposer, before the counterparty accepts', audit: 'deal.withdrawn' },
+    { event: 'cancel', from: ['accepted'], to: 'cancelled', actor: 'Both parties (cancel-request + cancel-agree; SPEC-38: never one-sided)', audit: 'deal.cancelled' },
+    { event: 'dispatch', from: ['accepted'], to: 'dispatched', actor: 'Seller, with evidence', audit: 'deal.dispatched' },
+    { event: 'receive', from: ['dispatched'], to: 'received', actor: 'Buyer, with evidence', audit: 'deal.received' },
+    { event: 'determine', from: ['received'], to: 'quantity_final', actor: 'Sys (post_determination, §9.4)', audit: 'deal.quantity_final' },
+    { event: 'supersede_determination', from: ['quantity_final'], to: 'quantity_final', actor: 'Sys (post_determination, §9.4)', audit: 'deal.determination_superseded' },
+    { event: 'complete', from: ['quantity_final'], to: 'completed', actor: 'Sys (all §9.7 conditions)', audit: 'deal.completed' },
+    { event: 'void_by_return', from: ['quantity_final'], to: 'voided', actor: 'Sys (approved dispute resolution posts a return with qty 0, §9.6)', audit: 'deal.voided' },
+    { event: 'void_by_dispute', from: ['dispatched', 'received'], to: 'voided', actor: 'Dispute resolution (maker-checker)', audit: 'deal.voided' },
+  ],
+});
+
+// §11.13 quality_status (deal_passes.quality_status), from §9.5 S3 and §9.6. `dispute` from `pending` only is a reading
+// pending COSMY confirmation (SPEC-41): whether a buyer who accepted quality may still dispute it inside the claim window.
+export const DEAL_QUALITY_LIFECYCLE = defineLifecycle({
+  entity: 'deal_quality',
+  table: 'deal_passes',
+  column: 'quality_status',
+  states: ['pending', 'accepted', 'disputed', 'adjusted', 'rejected'] as const,
+  transitions: [
+    { event: 'accept', from: ['pending'], to: 'accepted', actor: 'Buyer (POST /deals/{id}/quality/accept)', audit: 'deal.quality_accepted' },
+    { event: 'dispute', from: ['pending'], to: 'disputed', actor: 'Buyer, inside the claim window (opens a quality dispute)', audit: 'deal.quality_disputed' },
+    { event: 'resolve_accept', from: ['disputed'], to: 'accepted', actor: 'Dispute resolution, outcome (a)', audit: 'deal.quality_accepted' },
+    { event: 'adjust', from: ['pending', 'accepted', 'disputed', 'adjusted'], to: 'adjusted', actor: 'price_adjustment determination (amendment or dispute resolution)', audit: 'deal.quality_adjusted' },
+    { event: 'reject', from: ['pending', 'disputed'], to: 'rejected', actor: 'Dispute resolution (return, or non-delivery S4)', audit: 'deal.quality_rejected' },
+  ],
+});
+
+// §11.15 Commission obligation (commission_obligations.status). All nine states (the DB CHECK lists them), but only the
+// transitions M4 performs (AD-1): invoicing, payment, waiver, write-off and post-accrual reversal are M5/M6.
+export const COMMISSION_OBLIGATION_LIFECYCLE = defineLifecycle({
+  entity: 'commission_obligation',
+  table: 'commission_obligations',
+  column: 'status',
+  states: ['pending', 'accrued', 'invoiced', 'due', 'partially_paid', 'paid', 'waived', 'reversed', 'written_off'] as const,
+  transitions: [
+    { event: 'accrue', from: ['pending'], to: 'accrued', actor: 'Sys (determination posted; commission_post_entry)', audit: 'commission.accrued' },
+    { event: 'repost', from: ['accrued'], to: 'accrued', actor: 'Sys (superseding determination: reversal + accrual)', audit: 'commission.adjusted' },
+    { event: 'reverse_unaccrued', from: ['pending'], to: 'reversed', actor: 'Sys (deal cancelled, rejected or voided before accrual)', audit: 'commission.reversed' },
+  ],
+});
+
 export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE,
-  COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE, LOT_LIFECYCLE, OFFER_LIFECYCLE];
+  COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE, LOT_LIFECYCLE, OFFER_LIFECYCLE, DEAL_LIFECYCLE, DEAL_QUALITY_LIFECYCLE,
+  COMMISSION_OBLIGATION_LIFECYCLE];
+
+/** Status pairs (from → to, from ≠ to) a lifecycle allows; used to keep DB guard triggers aligned with the definitions. */
+export function statusChanges(lc: { transitions: readonly { from: readonly string[]; to: string }[] }): Set<string> {
+  const out = new Set<string>();
+  for (const t of lc.transitions) for (const f of t.from) if (f !== t.to) out.add(`${f}>${t.to}`);
+  return out;
+}

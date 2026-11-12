@@ -167,7 +167,9 @@ describe('Lifecycle definitions ≡ database CHECK constraints (L-02 alignment)'
       const rows = await ctx.owner.$queryRawUnsafe<{ def: string }[]>(
         `SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
          WHERE t.relname = $1 AND c.contype = 'c' AND pg_get_constraintdef(c.oid) LIKE $2`, lc.table, `%${lc.column}%ANY%`);
-      const def = rows.find((r) => r.def.includes(`(${lc.column} = ANY`) || r.def.includes(`((${lc.column})::text = ANY`));
+      // The state-list CHECK itself (its definition starts with the column), not another CHECK that merely mentions the
+      // column inside a larger condition (e.g. commission_obligations_internal_check).
+      const def = rows.find((r) => r.def.startsWith(`CHECK ((${lc.column} = ANY`) || r.def.startsWith(`CHECK (((${lc.column})::text = ANY`));
       expect(def, `${lc.table}.${lc.column} has a CHECK`).toBeDefined();
       const states = [...def!.def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]);
       expect(states.sort(), `${lc.table}.${lc.column}`).toEqual([...lc.states].sort());
