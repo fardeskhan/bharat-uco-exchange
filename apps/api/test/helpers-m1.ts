@@ -83,5 +83,5 @@ export async function verifiedOrg(ctx: TestCtx, owner: Session, compliance: Staf
 }
 
 export async function approveAction(ctx: TestCtx, checker: StaffSession, actionId: string) {
-  return http(ctx).post(`/api/v1/admin/actions/${actionId}/approve`).set(bearer(checker)).send(reauth(checker));
+  return http(ctx).post(`/api/v1/admin/actions/${actionId}/approve`).set(bearer(checker)).send(await reauth(checker));
 }

@@ -139,13 +139,23 @@ export async function newStaff(ctx: TestCtx, roles: string[], prefix = 'staff'):
   const secret = await enrolTotp(ctx, s);
   const step1 = await http(ctx).post('/api/v1/auth/login').set('x-test-client-ip', ip()).send({ email: s.email, password: PASSWORD });
   const step2 = await http(ctx).post('/api/v1/auth/mfa/verify').set('x-test-client-ip', ip())
-    .send({ challenge_id: step1.body.challenge_id, code: authenticator.generate(secret) });
+    .send({ challenge_id: step1.body.challenge_id, code: await totpCode(s.userId, secret) });
   if (step2.status !== 200) throw new Error(`staff mfa login failed ${step2.status} ${JSON.stringify(step2.body)}`);
   return { ...s, token: step2.body.access_token, secret, roles };
 }
 
-export function reauth(s: StaffSession) {
-  return { password: PASSWORD, totp_code: authenticator.generate(s.secret) };
+/**
+ * A TOTP code for the current time-step that the server will accept. Since IMPL-27 a time-step authenticates only once,
+ * so tests that enrol, sign in and approve within the same 30 s would collide; this fixture clears the user's last-used
+ * step (owner client) first. Replay itself is tested without it (test/mfa-hardening.test.ts).
+ */
+export async function totpCode(userId: string, secret: string): Promise<string> {
+  await sharedClients().owner.user.update({ where: { id: userId }, data: { totpLastStep: null } });
+  return authenticator.generate(secret);
+}
+
+export async function reauth(s: StaffSession) {
+  return { password: PASSWORD, totp_code: await totpCode(s.userId, s.secret) };
 }
 
 export function bearer(s: Session) {

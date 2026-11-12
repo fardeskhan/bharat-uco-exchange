@@ -22,7 +22,13 @@ planning        specification review, gates, decisions, task board, reports
 
 ## Local setup (Windows, macOS or Linux)
 
-Requirements: Node 20+ (tested on 24), pnpm via corepack, Docker.
+Requirements: **Node 22 LTS** (see `.nvmrc`; `engines` allows `>=22.12 <23`), pnpm via corepack, Docker.
+
+Install Node 22 LTS with your usual tool (the official installer from nodejs.org, `nvm-windows`, `fnm`, `nvm` or `volta`), then
+check `node --version` prints `v22.x`. **Do not use Node 24 for this project yet:** in controlled testing on Windows, Node 24.15.0
+had native process aborts (0xC0000409) in 5 of 12 full API test runs, against 0 of 12 on Node 22.23.5 under otherwise
+identical conditions (IMPL-17, `planning/reports/impl-17-remediation.md`). Node 22 is therefore the supported runtime. The API test setup refuses any other major version; set
+`UCOEX_ALLOW_UNSUPPORTED_NODE=1` only to reproduce that problem, never for real verification. CI uses Node 22.
 
 ```bash
 corepack enable

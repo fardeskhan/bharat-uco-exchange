@@ -46,7 +46,7 @@ describe('Versioned settings (v3.2 §3.3, AUD-05)', () => {
     const p = await changeSetting(comp, 'dispute_sla_days', next, at);
     expect(p.status).toBe(202);
     expect(await svc.get('dispute_sla_days')).toBe(before); // nothing until approved
-    const ok = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));
+    const ok = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2));
     expect(ok.status).toBe(200);
     expect(await svc.get('dispute_sla_days')).toBe(before); // approved, but not yet in force
     expect(await svc.get('dispute_sla_days', new Date(at.getTime() + 1000))).toBe(next);
@@ -59,7 +59,7 @@ describe('Versioned settings (v3.2 §3.3, AUD-05)', () => {
     const objectCreatedAt = new Date();
     const stamped = await svc.stamp<number>('deal_claim_window_days', objectCreatedAt);
     const p = await changeSetting(comp, 'deal_claim_window_days', stamped + 2, new Date(Date.now() + 1000));
-    await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));
+    await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2));
     await new Promise((r) => setTimeout(r, 1200));
     expect(await svc.get('deal_claim_window_days')).toBe(stamped + 2);
     expect(await svc.stamp('deal_claim_window_days', objectCreatedAt)).toBe(stamped);
@@ -89,8 +89,8 @@ describe('Release gates and go-live flags (v3.2 §3.5; GATE-01, GATE-02, GATE-03
   function checklist(gate: keyof typeof GATE_ITEMS, omit: string[] = []) {
     return GATE_ITEMS[gate].filter((i) => !omit.includes(i.code)).map((i) => ({ code: i.code, status: 'met', evidence_ref: `TEST-EVIDENCE-${i.code}` }));
   }
-  const sign = (s: StaffSession, gate: string, items: unknown[]) =>
-    http(ctx).post(`/api/v1/admin/release-gates/${gate}/signoff`).set(bearer(s)).send({ checklist: items, evidence_refs: ['TEST-PACK-1'], ...reauth(s) });
+  const sign = async (s: StaffSession, gate: string, items: unknown[]) =>
+    http(ctx).post(`/api/v1/admin/release-gates/${gate}/signoff`).set(bearer(s)).send({ checklist: items, evidence_refs: ['TEST-PACK-1'], ...(await reauth(s)) });
 
   it('GATE-01: Release A go-live is refused while gates are unsigned', async () => {
     const res = await changeSetting(sa1, 'release_a_go_live', true);
@@ -131,11 +131,11 @@ describe('Release gates and go-live flags (v3.2 §3.5; GATE-01, GATE-02, GATE-03
       if (active.counselConfirmedAt) continue;
       const c = await http(ctx).post('/api/v1/admin/settings/verification-checklists').set(bearer(comp))
         .send({ org_type: orgType, items: active.items, counsel_ref: `COUNSEL-TEST-${orgType}`, reason: 'Counsel confirmed (synthetic)' });
-      expect((await http(ctx).post(`/api/v1/admin/actions/${c.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2))).status).toBe(200);
+      expect((await http(ctx).post(`/api/v1/admin/actions/${c.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2))).status).toBe(200);
     }
     const p = await changeSetting(sa1, 'release_a_go_live', true);
     expect(p.status).toBe(202);
-    const ok = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));
+    const ok = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2));
     expect(ok.status).toBe(200);
     expect(await ctx.app.get(SettingsService).get('release_a_go_live')).toBe(true);
   });

@@ -63,6 +63,7 @@ export default function Dashboard() {
   }
 
   const [mfa, setMfa] = useState<{ secret: string } | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   async function setupMfa() {
     setError(null);
     try { setMfa(await api<{ secret: string }>('/auth/mfa/setup', { method: 'POST' })); } catch (err) {
@@ -74,8 +75,9 @@ export default function Dashboard() {
     const code = String(new FormData(e.currentTarget).get('code'));
     setBusy(true);
     try {
-      await api('/auth/mfa/enable', { method: 'POST', body: JSON.stringify({ code }) });
+      const r = await api<{ recovery_codes: string[] }>('/auth/mfa/enable', { method: 'POST', body: JSON.stringify({ code }) });
       setMfa(null);
+      setRecoveryCodes(r.recovery_codes); // IMPL-28: shown once, never retrievable again
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong.');
@@ -110,6 +112,12 @@ export default function Dashboard() {
 
       <section className="card space-y-2">
         <h2 className="font-semibold">Two-factor authentication</h2>
+        {recoveryCodes && (
+          <div className="space-y-2 text-sm" role="status">
+            <p><strong>Save these recovery codes now.</strong> Each one signs you in once if you lose your authenticator. They will not be shown again.</p>
+            <ul className="grid grid-cols-2 gap-1 font-mono">{recoveryCodes.map((c) => <li key={c}>{c}</li>)}</ul>
+            <button className="btn" onClick={() => setRecoveryCodes(null)}>I have saved them</button>
+          </div>)}
         {me.mfa_enabled ? <p className="text-sm">Enabled. You will be asked for an authenticator code when you sign in.</p> : mfa ? (
           <form onSubmit={enableMfa} className="space-y-2 text-sm">
             <p>Add this key to your authenticator app, then enter the 6-digit code it shows.</p>

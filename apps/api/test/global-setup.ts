@@ -9,6 +9,14 @@ import { adminUrl, withDatabase } from './env';
  * Synthetic data only.
  */
 export default async function setup(): Promise<() => Promise<void>> {
+  // IMPL-17: in controlled testing on Windows, Node 24.15.0 had native process aborts (0xC0000409) in 5 of 12 full runs and
+  // Node 22.23.5 in 0 of 12 under otherwise identical conditions, so Node 22 LTS is the supported runtime
+  // (planning/reports/impl-17-remediation.md). Refuse to produce runs on an unsupported runtime.
+  const major = Number(process.versions.node.split('.')[0]);
+  if (major !== 22 && !process.env.UCOEX_ALLOW_UNSUPPORTED_NODE) {
+    throw new Error(`UCOEX tests need Node 22 LTS (found ${process.version}); see .nvmrc and IMPL-17. ` +
+      'Set UCOEX_ALLOW_UNSUPPORTED_NODE=1 only for diagnostics.');
+  }
   const dbName = `ucoex_run_${Date.now()}_${process.pid}`;
   const owner = new Client({ connectionString: adminUrl() });
   await owner.connect();
@@ -31,7 +39,18 @@ export default async function setup(): Promise<() => Promise<void>> {
   return async () => {
     const c = new Client({ connectionString: adminUrl() });
     await c.connect();
-    await c.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`); // only the database this run created
+    // Only the database this run created. Connections held by the app role can outlive the test worker for a moment
+    // (e.g. an out-of-process query engine still shutting down, IMPL-17); the owner role may not terminate another
+    // role's sessions, so wait for them to close instead of escalating privileges.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await c.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+        break;
+      } catch (e) {
+        if (attempt >= 30 || !/terminate|being accessed/i.test((e as Error).message)) throw e;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
     await c.end();
   };
 }

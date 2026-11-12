@@ -5,6 +5,7 @@ import { AllowUnverified, Auth, Public, RateLimit, Req } from '../../platform/de
 import type { AppRequest, AuthContext } from '../../platform/request';
 import { parseBody, zEmail, zMobile, zPassword } from '../../platform/validation';
 import { AuthService } from './auth.service';
+import { ReauthService } from './reauth.service';
 
 const RegisterBody = z.object({
   email: zEmail,
@@ -15,7 +16,11 @@ const RegisterBody = z.object({
 }).strict();
 const TokenBody = z.object({ token: z.string().min(10).max(200) }).strict();
 const LoginBody = z.object({ email: zEmail, password: z.string().min(1).max(200) }).strict();
-const MfaVerifyBody = z.object({ challenge_id: z.string().min(10).max(200), code: z.string().regex(/^\d{6}$/) }).strict();
+// Either the authenticator code or one single-use recovery code (IMPL-28), never both.
+const MfaVerifyBody = z.object({ challenge_id: z.string().min(10).max(200), code: z.string().regex(/^\d{6}$/).optional(),
+  recovery_code: z.string().trim().regex(/^[A-Za-z0-9-\s]{10,14}$/).optional() }).strict()
+  .refine((b) => (b.code === undefined) !== (b.recovery_code === undefined), { message: 'Send either code or recovery_code' });
+const StepUpBody = z.object({ password: z.string().min(1).max(200), totp_code: z.string().regex(/^\d{6}$/) }).strict();
 const MfaEnableBody = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();
 const ForgotBody = z.object({ email: zEmail }).strict();
 const ResetBody = z.object({ token: z.string().min(10).max(200), password: zPassword }).strict();
@@ -25,7 +30,7 @@ const GENERIC_REGISTER = { message: 'If this email can be used, we have sent a v
 // v3.2 §13.2. Admin MFA is enforced on /admin routes by the policy guard.
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly reauth: ReauthService) {}
 
   @Public() @RateLimit('auth') @Post('register') @HttpCode(201)
   async register(@Body() body: unknown, @Req() req: AppRequest) {
@@ -48,7 +53,15 @@ export class AuthController {
   @Public() @RateLimit('auth') @Post('mfa/verify') @HttpCode(200)
   async mfaVerify(@Body() body: unknown, @Req() req: AppRequest, @Res({ passthrough: true }) res: Response) {
     const b = parseBody(MfaVerifyBody, body);
-    return this.auth.verifyMfa(b.challenge_id, b.code, req, res);
+    return this.auth.verifyMfa(b.challenge_id, { code: b.code, recovery_code: b.recovery_code }, req, res);
+  }
+
+  /** IMPL-28: replace recovery codes. Needs step-up (password + a fresh TOTP code); old unused codes are revoked. */
+  @Post('mfa/recovery-codes') @HttpCode(200)
+  async regenerateRecoveryCodes(@Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) {
+    const b = parseBody(StepUpBody, body);
+    await this.reauth.verify(auth.userId, b.password, b.totp_code, req);
+    return this.auth.regenerateRecoveryCodes(auth.userId, req);
   }
 
   @AllowUnverified() @Post('mfa/setup') @HttpCode(200)
@@ -58,8 +71,8 @@ export class AuthController {
 
   @AllowUnverified() @Post('mfa/enable') @HttpCode(200)
   async mfaEnable(@Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) {
-    await this.auth.mfaEnable(auth.userId, auth.sessionId, parseBody(MfaEnableBody, body).code, req);
-    return { status: 'enabled' };
+    const r = await this.auth.mfaEnable(auth.userId, auth.sessionId, parseBody(MfaEnableBody, body).code, req);
+    return { status: 'enabled', recovery_codes: r.recovery_codes }; // shown once; only HMACs are stored
   }
 
   @Public() @RateLimit('auth') @Post('refresh') @HttpCode(200)

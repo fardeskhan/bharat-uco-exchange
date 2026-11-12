@@ -31,6 +31,7 @@ import { AuthController } from './modules/identity/auth.controller';
 import { AuthService } from './modules/identity/auth.service';
 import { MeController } from './modules/identity/me.controller';
 import { ReauthService } from './modules/identity/reauth.service';
+import { MfaService } from './modules/identity/mfa.service';
 import { OrgsController } from './modules/organizations/orgs.controller';
 import { OrgsService } from './modules/organizations/orgs.service';
 import { SettingsService } from './modules/settings/settings.service';
@@ -70,6 +71,7 @@ export class AppModule {
         JobsService,
         AuthService,
         ReauthService,
+        MfaService,
         OrgsService,
         FilesService,
         SettingsService,

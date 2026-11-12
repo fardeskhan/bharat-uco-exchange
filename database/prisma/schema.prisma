@@ -26,6 +26,8 @@ model User {
   passwordHash     String    @map("password_hash")
   totpSecretEnc    String?   @map("totp_secret_enc")
   totpEnabledAt    DateTime? @map("totp_enabled_at") @db.Timestamptz(6)
+  // IMPL-27: the last TOTP time-step that authenticated; a code is accepted only for a strictly newer step.
+  totpLastStep     BigInt?   @map("totp_last_step")
   status           String    @default("pending_verification")
   failedLoginCount Int       @default(0) @map("failed_login_count")
   lockedUntil      DateTime? @map("locked_until") @db.Timestamptz(6)
@@ -39,6 +41,7 @@ model User {
   memberships    OrganizationMember[] @relation("member_user")
   staffRoles     PlatformStaffRole[]  @relation("staff_user")
   staffConflicts StaffConflict[]      @relation("conflict_user")
+  recoveryCodes  UserRecoveryCode[]
 
   @@index([status])
   @@map("users")
@@ -795,6 +798,21 @@ model OfflineSettlementRecord {
   @@index([collectionRecordId])
   @@index([payerOrgId, referenceNo])
   @@map("offline_settlement_records")
+}
+
+// IMPL-28 (§16.5 "recovery codes stored hashed"): single-use 2FA recovery codes. Only an HMAC of the code is stored.
+model UserRecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @unique @map("code_hash")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("user_recovery_codes")
 }
 
 // ───────────────────────────── Inventory and offers (M3) ─────────────────────────────

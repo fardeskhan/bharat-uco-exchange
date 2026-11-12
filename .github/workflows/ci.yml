@@ -59,10 +59,19 @@ jobs:
       - run: pnpm --filter @ucoex/shared build
       - name: Typecheck
         run: pnpm -r typecheck
+      - name: Lint (incl. module boundaries)
+        run: pnpm -r lint
       - name: Unit and integration tests (real PostgreSQL 16)
         run: |
           pnpm --filter @ucoex/shared test
           pnpm --filter @ucoex/api test
+      - name: API suite stability on Linux (IMPL-17 evidence; any native abort fails the job)
+        run: |
+          for i in 1 2 3 4 5; do
+            echo "::group::API run $i"
+            pnpm --filter @ucoex/api test || { echo "API run $i failed with exit $?"; exit 1; }
+            echo "::endgroup::"
+          done
       - name: Build
         run: |
           pnpm --filter @ucoex/api build

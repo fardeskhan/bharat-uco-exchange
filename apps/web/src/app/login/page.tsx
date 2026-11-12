@@ -8,6 +8,7 @@ type LoginResult = { access_token: string } | { mfa_required: true; challenge_id
 export default function LoginPage() {
   const router = useRouter();
   const [challenge, setChallenge] = useState<string | null>(null);
+  const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -18,7 +19,9 @@ export default function LoginPage() {
     const f = new FormData(e.currentTarget);
     try {
       if (challenge) {
-        const r = await api<{ access_token: string }>('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ challenge_id: challenge, code: f.get('code') }) });
+        // IMPL-28: a single-use recovery code replaces the authenticator code when the device is lost.
+        const factor = useRecovery ? { recovery_code: f.get('recovery_code') } : { code: f.get('code') };
+        const r = await api<{ access_token: string }>('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ challenge_id: challenge, ...factor }) });
         setAccessToken(r.access_token);
         router.push('/dashboard');
         return;
@@ -38,8 +41,17 @@ export default function LoginPage() {
     <form onSubmit={submit} className="card max-w-md space-y-4">
       <h1 className="text-xl font-bold">{challenge ? 'Two-factor verification' : 'Sign in'}</h1>
       {challenge ? (
-        <div><label className="label" htmlFor="code">6-digit code from your authenticator app</label>
-          <input className="input" id="code" name="code" inputMode="numeric" pattern="\d{6}" required autoComplete="one-time-code" /></div>
+        <div className="space-y-2">
+          {useRecovery ? (
+            <><label className="label" htmlFor="recovery_code">One of your recovery codes (each works once)</label>
+              <input className="input" id="recovery_code" name="recovery_code" required pattern="[A-Za-z0-9\- ]{10,14}" autoComplete="off" /></>
+          ) : (
+            <><label className="label" htmlFor="code">6-digit code from your authenticator app</label>
+              <input className="input" id="code" name="code" inputMode="numeric" pattern="\d{6}" required autoComplete="one-time-code" /></>
+          )}
+          <button type="button" className="text-sm underline" onClick={() => setUseRecovery(!useRecovery)}>
+            {useRecovery ? 'Use the authenticator app instead' : 'Lost your device? Use a recovery code'}</button>
+        </div>
       ) : (
         <>
           <div><label className="label" htmlFor="email">Email</label><input className="input" id="email" name="email" type="email" required autoComplete="email" /></div>

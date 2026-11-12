@@ -39,7 +39,7 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
     const inbox = await http(ctx).get('/api/v1/admin/actions?mine_to_approve=true').set(bearer(sa2));
     expect(inbox.body.map((a: { id: string }) => a.id)).toContain(p.body.id);
 
-    const ok = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));
+    const ok = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2));
     expect(ok.status).toBe(200);
     expect(ok.body.status).toBe('approved');
     expect(ok.body.executed_at).not.toBeNull();
@@ -55,7 +55,7 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
   it('MC-01: the maker cannot approve their own action (403); the action stays pending', async () => {
     const target = await newUser(ctx, 'g2');
     const p = await proposeGrant(sa1, target.userId, 'support');
-    const self = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa1)).send(reauth(sa1));
+    const self = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa1)).send(await reauth(sa1));
     expect(self.status).toBe(403);
     expect(self.body.error.code).toBe('NOT_ELIGIBLE');
     expect((await ctx.owner.adminAction.findUniqueOrThrow({ where: { id: p.body.id } })).status).toBe('pending');
@@ -63,7 +63,7 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
 
   it('the grantee can never approve their own grant', async () => {
     const p = await proposeGrant(sa1, ir.userId, 'director');
-    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(ir)).send(reauth(ir));
+    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(ir)).send(await reauth(ir));
     expect(res.status).toBe(403);
   });
 
@@ -80,16 +80,16 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
   it('CON-03 / D4: approving twice executes once; concurrent approvals → exactly one succeeds', async () => {
     const t1 = await newUser(ctx, 'g4');
     const p1 = await proposeGrant(sa1, t1.userId, 'support');
-    expect((await http(ctx).post(`/api/v1/admin/actions/${p1.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2))).status).toBe(200);
-    const again = await http(ctx).post(`/api/v1/admin/actions/${p1.body.id}/approve`).set(bearer(ir)).send(reauth(ir));
+    expect((await http(ctx).post(`/api/v1/admin/actions/${p1.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2))).status).toBe(200);
+    const again = await http(ctx).post(`/api/v1/admin/actions/${p1.body.id}/approve`).set(bearer(ir)).send(await reauth(ir));
     expect(again.status).toBe(409);
     expect(await ctx.owner.platformStaffRole.count({ where: { userId: t1.userId } })).toBe(1);
 
     const t2 = await newUser(ctx, 'g5');
     const p2 = await proposeGrant(sa1, t2.userId, 'support');
     const [a, b] = await Promise.all([
-      http(ctx).post(`/api/v1/admin/actions/${p2.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2)),
-      http(ctx).post(`/api/v1/admin/actions/${p2.body.id}/approve`).set(bearer(ir)).send(reauth(ir)),
+      http(ctx).post(`/api/v1/admin/actions/${p2.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2)),
+      http(ctx).post(`/api/v1/admin/actions/${p2.body.id}/approve`).set(bearer(ir)).send(await reauth(ir)),
     ]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(await ctx.owner.platformStaffRole.count({ where: { userId: t2.userId } })).toBe(1);
@@ -111,23 +111,23 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
     const p = await proposeSuspend(org.id);
     expect(p.status).toBe(202);
     expect(p.body.eligible_approver_ids).not.toContain(sa2.userId);
-    const r1 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));
+    const r1 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2));
     expect(r1.status).toBe(403);
     expect(r1.body.error.code).toBe('CONFLICT_OF_INTEREST');
 
     // removed 3 months ago: still within the 12-month look-back
     await ctx.owner.organizationMember.update({ where: { id: m.id }, data: { status: 'removed', removedAt: new Date(Date.now() - 90 * 86400_000) } });
-    const r2 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));
+    const r2 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2));
     expect(r2.body.error.code).toBe('CONFLICT_OF_INTEREST');
 
     // IR declares a conflict through the API
     const d = await http(ctx).post('/api/v1/admin/staff/conflicts').set(bearer(ir)).send({ org_id: org.id, kind: 'family', note: 'synthetic' });
     expect(d.status).toBe(201);
-    const r3 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(ir)).send(reauth(ir));
+    const r3 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(ir)).send(await reauth(ir));
     expect(r3.body.error.code).toBe('CONFLICT_OF_INTEREST');
     // Ending the conflict restores eligibility
     await http(ctx).post(`/api/v1/admin/staff/conflicts/${d.body.id}/end`).set(bearer(ir)).send({ reason: 'Relationship ended (synthetic)' });
-    const r4 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(ir)).send(reauth(ir));
+    const r4 = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(ir)).send(await reauth(ir));
     expect(r4.status).toBe(200);
     expect((await ctx.owner.organization.findUniqueOrThrow({ where: { id: org.id } })).status).toBe('suspended');
   });
@@ -145,7 +145,7 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
     const p = await proposeSuspend(org.id);
     const r = await http(ctx).post(`/api/v1/admin/orgs/${org.id}/restrict`).set(bearer(comp)).send({ reason: 'Restricted meanwhile (synthetic)' });
     expect(r.status).toBe(200);
-    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2));
+    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2));
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('STALE_ACTION');
     const a = await ctx.owner.adminAction.findUniqueOrThrow({ where: { id: p.body.id } });
@@ -172,7 +172,7 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
     const t = await newUser(ctx, 'g7');
     const p = await proposeGrant(sa1, t.userId, 'support');
     await ctx.owner.platformStaffRole.update({ where: { id: g.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(tmp)).send(reauth(tmp));
+    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(tmp)).send(await reauth(tmp));
     expect(res.status).toBe(403);
   });
 
@@ -228,6 +228,6 @@ describe('Escalation, expiry and external review (P-07, §5.7; MC-05, MC-06, ADM
     expect((await ctx.owner.organization.findUniqueOrThrow({ where: { id: org.id } })).status).toBe('active');
     expect(await ctx.owner.auditLog.count({ where: { resourceId: p.body.id, action: { in: ['admin_action.escalated', 'admin_action.expired'] } } })).toBe(2);
     // An expired action can't be approved.
-    expect((await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(reauth(sa2))).status).toBe(409);
+    expect((await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2))).status).toBe(409);
   });
 });

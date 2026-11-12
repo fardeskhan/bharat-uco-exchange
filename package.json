@@ -4,7 +4,7 @@
   "description": "COSMY UCO Exchange (UCOEX) — controlled B2B used cooking oil operating platform. Canonical spec: cosmy-master-plan-v3.2.md",
   "packageManager": "pnpm@11.9.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12 <23"
   },
   "scripts": {
     "db:up": "docker compose -f infrastructure/environments/local/docker-compose.yml up -d postgres",

@@ -73,6 +73,14 @@ export class AdminStaffController {
       b.reason, auth.userId, req);
   }
 
+  /** IMPL-28 / SPEC-33: propose a staff 2FA reset (maker-checker). */
+  @Post(':userId/reset-mfa') @Staff('staff:manage') @HttpCode(202)
+  resetMfa(@Param('userId') userId: string, @Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) {
+    if (!zUuid.safeParse(userId).success) throw Errors.notFound();
+    const b = parseBody(z.object({ reason: Reason }).strict(), body);
+    return this.actions.propose('staff.reset_mfa', { user_id: userId }, b.reason, auth.userId, req);
+  }
+
   @Get('conflicts') @Staff()
   async conflicts(@Auth() auth: AuthContext, @Req() req: AppRequest) {
     const all = req.staff!.roles.includes('super_admin');

@@ -11,6 +11,7 @@ import { MailService } from '../../platform/mail.service';
 import { PrismaService } from '../../platform/prisma.service';
 import { AppRequest, clientIp } from '../../platform/request';
 import { ACCESS_TOKEN_TTL_SECONDS, TokenService } from '../../platform/token.service';
+import { MfaService } from './mfa.service';
 
 export const REFRESH_COOKIE = 'ucoex_rt';
 export const CSRF_COOKIE = 'ucoex_csrf';
@@ -41,6 +42,7 @@ export class AuthService {
     private readonly audit: AuditService,
     private readonly mail: MailService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly mfa: MfaService,
   ) {}
 
   // ───────── Registration and email verification ─────────
@@ -150,18 +152,29 @@ export class AuthService {
     return this.startSession(user.id, isStaff, null, req, res, 'user.login');
   }
 
-  async verifyMfa(challengeId: string, code: string, req: AppRequest, res: Response): Promise<TokenResponse> {
+  /** Second sign-in step: a TOTP code (single use per time-step, IMPL-27) or a single-use recovery code (IMPL-28). */
+  async verifyMfa(challengeId: string, factor: { code?: string; recovery_code?: string }, req: AppRequest, res: Response): Promise<TokenResponse> {
     const row = await this.prisma.userToken.findUnique({ where: { tokenHash: this.crypto.sha256(challengeId) } });
     if (!row || row.purpose !== 'mfa_challenge' || row.usedAt || row.expiresAt < new Date()) {
       throw new AppError(401, 'INVALID_MFA_CHALLENGE', 'The sign-in step has expired. Sign in again.');
     }
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: row.userId } });
-    if (!user.totpSecretEnc || !authenticator.check(code, this.crypto.decrypt(user.totpSecretEnc))) {
-      await this.audit.write(this.prisma, { action: 'user.mfa_failed', resourceType: 'user', resourceId: user.id, actorUserId: user.id }, req);
-      throw new AppError(401, 'INVALID_MFA_CODE', 'The verification code is incorrect.');
+    const viaRecovery = factor.recovery_code !== undefined;
+    const ok = user.totpEnabledAt !== null && (viaRecovery ? await this.mfa.consumeRecoveryCode(user.id, factor.recovery_code)
+      : await this.mfa.consumeTotp(user, factor.code));
+    if (!ok) {
+      await this.audit.write(this.prisma, { action: 'user.mfa_failed', resourceType: 'user', resourceId: user.id, actorUserId: user.id,
+        reason: viaRecovery ? 'recovery code' : 'totp' }, req);
+      throw new AppError(401, 'INVALID_MFA_CODE', 'The verification code is incorrect or was already used.');
     }
     await this.prisma.userToken.update({ where: { id: row.id }, data: { usedAt: new Date() } });
-    return this.startSession(user.id, true, new Date(), req, res, 'user.login_mfa');
+    if (viaRecovery) {
+      const remaining = await this.mfa.remainingRecoveryCodes(user.id);
+      await this.audit.write(this.prisma, { action: 'user.mfa_recovery_code_used', resourceType: 'user', resourceId: user.id,
+        actorUserId: user.id, after: { remaining } }, req);
+      await this.mail.send({ to: user.email, template: 'mfa_recovery_code_used', data: { remaining: String(remaining) } });
+    }
+    return this.startSession(user.id, true, new Date(), req, res, viaRecovery ? 'user.login_mfa_recovery' : 'user.login_mfa');
   }
 
   async mfaSetup(userId: string): Promise<{ secret: string; otpauth_url: string }> {
@@ -172,17 +185,30 @@ export class AuthService {
     return { secret, otpauth_url: authenticator.keyuri(user.email, 'COSMY UCO Exchange', secret) };
   }
 
-  async mfaEnable(userId: string, sessionId: string, code: string, req: AppRequest): Promise<void> {
+  /** Enrolment: the confirming code is consumed (IMPL-27) and recovery codes are issued once (IMPL-28). */
+  async mfaEnable(userId: string, sessionId: string, code: string, req: AppRequest): Promise<{ recovery_codes: string[] }> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (user.totpEnabledAt) throw Errors.conflict('MFA_ALREADY_ENABLED', 'Two-factor authentication is already enabled.');
-    if (!user.totpSecretEnc || !authenticator.check(code, this.crypto.decrypt(user.totpSecretEnc))) {
-      throw new AppError(400, 'INVALID_MFA_CODE', 'The verification code is incorrect.');
-    }
     // Enrolment does NOT upgrade the current (password-only) session; staff must sign in again with TOTP.
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
+      if (!(await this.mfa.consumeTotp(user, code, tx))) throw new AppError(400, 'INVALID_MFA_CODE', 'The verification code is incorrect.');
       await tx.user.update({ where: { id: userId }, data: { totpEnabledAt: new Date() } });
+      const codes = await this.mfa.issueRecoveryCodes(tx, userId);
       await this.audit.write(tx, { action: 'user.mfa_enabled', resourceType: 'user', resourceId: userId,
-        reason: `enrolled from session ${sessionId}` }, req);
+        after: { recovery_codes_issued: codes.length }, reason: `enrolled from session ${sessionId}` }, req);
+      return { recovery_codes: codes };
+    });
+  }
+
+  /** Replace the recovery codes (step-up already verified by the caller): old unused codes are revoked. */
+  async regenerateRecoveryCodes(userId: string, req: AppRequest): Promise<{ recovery_codes: string[] }> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!user.totpEnabledAt) throw Errors.business('MFA_NOT_ENABLED', 'Enable two-factor authentication first.');
+    return this.prisma.$transaction(async (tx) => {
+      const codes = await this.mfa.issueRecoveryCodes(tx, userId);
+      await this.audit.write(tx, { action: 'user.mfa_recovery_codes_regenerated', resourceType: 'user', resourceId: userId,
+        after: { recovery_codes_issued: codes.length } }, req);
+      return { recovery_codes: codes };
     });
   }
 

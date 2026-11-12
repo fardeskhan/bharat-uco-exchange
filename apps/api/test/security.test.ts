@@ -1,8 +1,7 @@
-import { authenticator } from 'otplib';
 import * as crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/platform/config';
-import { enrolTotp, grantStaffRole, http, ip, newUser, PASSWORD, startApp, TestCtx } from './helpers';
+import { enrolTotp, grantStaffRole, http, ip, newUser, PASSWORD, startApp, TestCtx, totpCode } from './helpers';
 
 let ctx: TestCtx;
 beforeAll(async () => { ctx = await startApp(); });
@@ -89,7 +88,7 @@ describe('Admin access (S-04) and platform guards', () => {
     const bad = await http(ctx).post('/api/v1/auth/mfa/verify').set('x-test-client-ip', ip()).send({ challenge_id: step1.body.challenge_id, code: '000000' });
     expect(bad.status).toBe(401);
     const step2 = await http(ctx).post('/api/v1/auth/mfa/verify').set('x-test-client-ip', ip())
-      .send({ challenge_id: step1.body.challenge_id, code: authenticator.generate(secret) });
+      .send({ challenge_id: step1.body.challenge_id, code: await totpCode(staff.userId, secret) });
     expect(step2.status).toBe(200);
     const ok = await http(ctx).get('/api/v1/admin/me').set('Authorization', `Bearer ${step2.body.access_token}`);
     expect(ok.status).toBe(200);
