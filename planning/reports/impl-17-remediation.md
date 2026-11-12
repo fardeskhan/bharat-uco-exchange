@@ -175,7 +175,7 @@ Failures are audited as `user.mfa_failed` / `user.reauth_failed` without codes.
 - **Storage.** `user_recovery_codes` holds only `HMAC-SHA256(pepper, "mfa_recovery:" + normalised code)` (the existing identifier pepper), never plaintext. Columns: user, hash (unique), created, used, revoked.
   - A trigger makes `used_at`/`revoked_at` write-once, freezes identity fields and refuses deletes by the app role.
   - A CHECK forbids used-and-revoked.
-  - The app role's table grants come from the project-wide grant refresh, so enforcement is by trigger (the same pattern as inventory lots), proven by test.
+  - The app role's table grants come from the project-wide grant refresh, so enforcement is by trigger (the same pattern as inventory lots), proven by test. *Superseded by the addendum below (C1): grants now enforce it too.*
 - **Single use.** `UPDATE … SET used_at = now() WHERE user_id = $u AND code_hash = $h AND used_at IS NULL AND revoked_at IS NULL` — exactly one row or refusal. Accepted only at the sign-in second step, never for step-up.
 - **Audit and alert.** `user.mfa_recovery_code_used` with the remaining count (no code); email `mfa_recovery_code_used` to the user (count only); sign-in audited as `user.login_mfa_recovery`.
 - **Regeneration.** `POST /auth/mfa/recovery-codes` needs step-up (password + fresh TOTP); revokes all unused codes; audited `user.mfa_recovery_codes_regenerated`.
@@ -197,6 +197,29 @@ Failures are audited as `user.mfa_failed` / `user.reauth_failed` without codes.
   - regeneration needs step-up and revokes the old set;
   - reset is maker-checker, the target can't approve, it clears the factor and sessions;
   - non-makers get 403; no-2FA targets get 422.
+
+### G.1 Addendum (12 Nov 2026, M4 approval conditions C1–C3, committed separately after ee3bc7d)
+
+- **C1 — least privilege.** Migration `20261112150000_recovery_code_privileges` folds a restriction into `ucoex_apply_grants()`, so later grant refreshes keep it. On `user_recovery_codes` the app role `ucoex_app` now holds:
+  - table level: INSERT and SELECT only;
+  - column level: UPDATE (`used_at`, `revoked_at`) only.
+  - DELETE, TRUNCATE and UPDATE of `user_id`/`code_hash`/`created_at` are refused with `permission denied` before the trigger runs. The trigger stays as defence in depth (write-once state).
+  - Verified on the local database by catalogue query and by test.
+- **C2 — SPEC-33 remains provisional.** No change to the reset action.
+- **C3 — what the email contains.** The template is `mfa_recovery_code_used` and is sent to the account holder only. Its data is exactly `{ remaining: "<count of unused codes>" }`. It never contains a code, a hash, a link or the IP address.
+- **Where plaintext codes exist.** Plaintext codes appear only in the one HTTP response that issues them (enrolment or regeneration).
+- **Where plaintext codes never go:**
+  - the idempotency response store, because these routes are not idempotency-cached;
+  - validation errors, which echo only the field path and message, never the value;
+  - audit rows;
+  - email;
+  - process output.
+- **Logging.** The identity module has no logger. The local-only mail capture log prints the template data, which is `{remaining}`.
+- **New tests in `mfa-hardening.test.ts` (now 16):**
+  - grants refuse DELETE and UPDATE of `code_hash`/`user_id` with `permission denied`;
+  - the alert email's data keys are exactly `['remaining']`;
+  - across issue, wrong-code use, use and regeneration, none of the 20 issued codes (with or without the hyphen) appears in captured stdout/stderr, the idempotency store, audit rows or email.
+  - Limit: in the test environment the Nest log level is error-only, so the stdout check covers what the app emits at that level.
 
 ## H. Full verification (final code, Node 22.23.5)
 

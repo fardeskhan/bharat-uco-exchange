@@ -1,5 +1,5 @@
 import { authenticator } from 'otplib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bearer, grantStaffRole, http, ip, newStaff, newUser, PASSWORD, Session, startApp, TestCtx } from './helpers';
 
 // IMPL-27 (TOTP replay) and IMPL-28 (recovery codes, staff 2FA reset). These tests deliberately do NOT use the
@@ -174,7 +174,14 @@ describe('IMPL-28: recovery codes', () => {
     expect((await verify(await challenge(s), { code: '123456', recovery_code: recovery[1] })).status).toBe(400); // one factor only
     const used = await ctx.owner.userRecoveryCode.findFirstOrThrow({ where: { userId: s.userId, usedAt: { not: null } } });
     await expect(ctx.appDb.$executeRawUnsafe(`UPDATE user_recovery_codes SET used_at = NULL WHERE id = '${used.id}'`)).rejects.toThrow(/WRITE_ONCE/);
-    await expect(ctx.appDb.$executeRawUnsafe(`DELETE FROM user_recovery_codes WHERE id = '${used.id}'`)).rejects.toThrow();
+    // C1: least privilege — refused by grants before the trigger is even reached.
+    await expect(ctx.appDb.$executeRawUnsafe(`DELETE FROM user_recovery_codes WHERE id = '${used.id}'`)).rejects.toThrow(/permission denied/);
+    await expect(ctx.appDb.$executeRawUnsafe(`UPDATE user_recovery_codes SET code_hash = 'x' WHERE id = '${used.id}'`)).rejects.toThrow(/permission denied/);
+    await expect(ctx.appDb.$executeRawUnsafe(`UPDATE user_recovery_codes SET user_id = user_id WHERE id = '${used.id}'`)).rejects.toThrow(/permission denied/);
+    // C3: the alert email is count-only — its data carries exactly one field, the number of unused codes left.
+    const alert = ctx.mail.lastTo(s.email, 'mfa_recovery_code_used')!;
+    expect(Object.keys(alert.data)).toEqual(['remaining']);
+    expect(alert.data.remaining).toMatch(/^\d+$/);
   });
 
   it('generation is unpredictable: 600 codes are unique and symbols are close to uniform (CSPRNG)', async () => {
@@ -243,6 +250,43 @@ describe('IMPL-28: recovery codes', () => {
     expect((await verify(await challenge(s), { recovery_code: recovery[2] })).status).toBe(401); // old set revoked
     expect((await verify(await challenge(s), { recovery_code: regen.body.recovery_codes[0] })).status).toBe(200);
     expect(await ctx.owner.auditLog.count({ where: { action: 'user.mfa_recovery_codes_regenerated', resourceId: s.userId } })).toBe(1);
+  });
+
+  it('C3: across issue, use, failed use and regeneration, no plaintext code reaches process output, stored responses or audit', async () => {
+    const out: string[] = [];
+    const grab = (chunk: unknown) => { out.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8')); return true; };
+    const so = vi.spyOn(process.stdout, 'write').mockImplementation(grab as never);
+    const se = vi.spyOn(process.stderr, 'write').mockImplementation(grab as never);
+    let issued: string[] = [];
+    let s: Session;
+    try {
+      const e = await enrolledStaff();
+      s = e.s;
+      expect((await verify(await challenge(s), { recovery_code: 'ZZZZZ-ZZZZZ' })).status).toBe(401); // wrong code
+      const used = await verify(await challenge(s), { recovery_code: e.recovery[0] });
+      expect(used.status).toBe(200);
+      await ctx.owner.user.update({ where: { id: s.userId }, data: { totpLastStep: null } });
+      const regen = await http(ctx).post(`${API}/mfa/recovery-codes`).set({ Authorization: `Bearer ${used.body.access_token}` })
+        .send({ password: PASSWORD, totp_code: codeAt(e.secret, 0) });
+      expect(regen.status).toBe(200);
+      issued = [...e.recovery, ...regen.body.recovery_codes];
+    } finally {
+      so.mockRestore();
+      se.mockRestore();
+    }
+    const logs = out.join('');
+    const stored = JSON.stringify(await ctx.owner.idempotencyKey.findMany({ where: { userId: s!.userId } }));
+    const audit = JSON.stringify(await ctx.owner.auditLog.findMany({ where: { OR: [{ resourceId: s!.userId }, { actorUserId: s!.userId }] } }));
+    const mail = JSON.stringify(ctx.mail.captured.filter((m) => m.to === s!.email));
+    expect(issued).toHaveLength(20);
+    for (const c of issued) {
+      for (const form of [c, c.replace('-', '')]) {
+        expect(logs).not.toContain(form);
+        expect(stored).not.toContain(form);
+        expect(audit).not.toContain(form);
+        expect(mail).not.toContain(form);
+      }
+    }
   });
 
   it('SPEC-33: a staff 2FA reset is maker-checker; the target cannot approve it; it clears the factor and every session', async () => {
