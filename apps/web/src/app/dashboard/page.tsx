@@ -146,6 +146,8 @@ export default function Dashboard() {
                     <Link className="text-sm underline" href={`/inventory?org=${o.org_id}`}>Inventory</Link>}
                   {o.org_type !== 'generator' && o.verification_status === 'verified' && o.role !== 'collection_agent' &&
                     <Link className="text-sm underline" href="/marketplace">Marketplace</Link>}
+                  {o.org_type !== 'generator' && o.verification_status === 'verified' && o.role !== 'collection_agent' &&
+                    <Link className="text-sm underline" href={`/deals?org=${o.org_id}`}>Deals</Link>}
                   <span className="chip">{STATUS_LABEL[o.verification_status] ?? o.verification_status}</span>
                 </span>
               </li>

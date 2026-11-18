@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { api, ApiError, refresh } from '@/lib/api';
 
 // §13.7 GET /marketplace/offers for verified buyers and approved aggregators. Cards are masked until a DealPass is
-// accepted (SPEC-29, B20): no seller name, contact or lot code. Proposing a deal arrives with DealPass (M4).
+// accepted (SPEC-29, B20): no seller name, contact or lot code. §13.8 POST /deals proposes version 1 from a card.
 
 interface MeOrg { org_id: string; org_type: string; legal_name: string; verification_status: string }
 interface Card { id: string; seller: string; qty_offered: string; min_order_kg: string | null; indicative_price_paise_per_kg: string;
@@ -14,6 +14,58 @@ interface Card { id: string; seller: string; qty_offered: string; min_order_kg: 
 function rupees(paise: string): string {
   const p = BigInt(paise);
   return `₹${(p / 100n).toLocaleString('en-IN')}.${(p % 100n).toString().padStart(2, '0')}`;
+}
+
+/** "60.5" rupees → "6050" paise, exactly (no floating point; §0.2). */
+function toPaise(rupeesText: string): string {
+  const [r, p = ''] = rupeesText.trim().split('.');
+  return (BigInt(r) * 100n + BigInt((p + '00').slice(0, 2))).toString();
+}
+
+/** Proposes version 1 of a DealPass (§13.8). Proposing is not accepting: each owner accepts the same version and hash afterwards. */
+function ProposeForm({ offer, orgId, onDone }: { offer: Card; orgId: string; onDone: (dealId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!open) return <button type="button" className="btn mt-2" onClick={() => setOpen(true)}>Propose a deal</button>;
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const quality: Record<string, string> = {};
+    const delivery: Record<string, string> = {};
+    if (String(f.get('ffa') ?? '').trim()) quality.ffa_max_pct = String(f.get('ffa')).trim();
+    if (String(f.get('moisture') ?? '').trim()) quality.moisture_max_pct = String(f.get('moisture')).trim();
+    delivery.incoterm = String(f.get('incoterm'));
+    if (String(f.get('by') ?? '')) delivery.by = String(f.get('by'));
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<{ deal_id: string }>('/deals', { method: 'POST', orgId, idempotent: true, body: JSON.stringify({ offer_id: offer.id,
+        qty_kg: String(f.get('qty')), price_paise_per_kg: toPaise(String(f.get('price'))), terms: { quality, delivery } }) });
+      onDone(r.deal_id);
+    } catch (ex) {
+      setErr(ex instanceof ApiError ? ex.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} className="mt-2 grid gap-2 sm:grid-cols-2">
+      <label className="text-sm">Quantity (kg)<input className="input" name="qty" required pattern="\d+(\.\d{1,3})?" defaultValue={offer.qty_offered} /></label>
+      <label className="text-sm">Price (₹ / kg, excl. GST)<input className="input" name="price" required pattern="\d+(\.\d{1,2})?"
+        defaultValue={rupees(offer.indicative_price_paise_per_kg).replace(/[₹,]/g, '')} /></label>
+      <label className="text-sm">FFA max %<input className="input" name="ffa" pattern="\d{1,2}(\.\d{1,2})?" defaultValue="5.0" /></label>
+      <label className="text-sm">Moisture max %<input className="input" name="moisture" pattern="\d{1,2}(\.\d{1,2})?" defaultValue="1.0" /></label>
+      <label className="text-sm">Delivery<select className="input" name="incoterm" defaultValue="ex_works">
+        <option value="ex_works">Ex works (buyer collects)</option><option value="delivered">Delivered to buyer</option></select></label>
+      <label className="text-sm">Deliver by<input className="input" type="date" name="by" /></label>
+      {err && <p className="error text-sm sm:col-span-2" role="alert">{err}</p>}
+      <div className="flex gap-2 sm:col-span-2">
+        <button className="btn" disabled={busy}>Send proposal</button>
+        <button type="button" className="btn" style={{ background: 'var(--muted)' }} onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
+  );
 }
 
 export default function Marketplace() {
@@ -85,6 +137,7 @@ export default function Marketplace() {
             {c.min_order_kg && <p>Minimum order {c.min_order_kg} kg</p>}
             {c.delivery_terms && <p>{c.delivery_terms}</p>}
             <p className="muted">Valid until {new Date(c.valid_until).toLocaleDateString('en-IN')}</p>
+            {org && <ProposeForm offer={c} orgId={org.org_id} onDone={(id) => router.push(`/deals/${id}?org=${org.org_id}`)} />}
           </article>))}
         {cards.length === 0 && !error && <p className="muted">No offers match.</p>}
       </div>
