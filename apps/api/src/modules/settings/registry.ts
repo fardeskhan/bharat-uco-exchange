@@ -44,6 +44,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'academy_cooldown_hours', category: 'operational', source: 'P-13', validate: int(0, 720) },
   { key: 'aggregator_reapply_cooldown_days', category: 'operational', source: 'P-16', validate: int(0, 365) },
   { key: 'credit_refund_alert_days', category: 'financial', source: 'P-17', validate: int(1, 90) },
+  { key: 'provisional_accrual_on_quantity_dispute', category: 'financial', source: 'B6', validate: bool },
   { key: 'quantity_tolerance_bps', category: 'operational', source: 'B7', validate: int(0, 10000) },
   { key: 'invoice_due_days', category: 'financial', source: 'B8', validate: int(1, 180) },
   { key: 'overdue_restriction_days', category: 'financial', source: 'B8', validate: int(1, 365) },
