@@ -1,0 +1,1228 @@
+// COSMY UCO Exchange — database schema.
+// Canonical source: cosmy-master-plan-v3.2.md §12. Table, column and status names follow §12 and §11 exactly.
+// Status CHECK constraints, partial unique indexes, append-only triggers, write-once columns and
+// role grants live in raw SQL inside the migrations (Prisma can't express them).
+// Conventions (§12): UUIDv7 ids, timestamptz in UTC, money BIGINT paise, quantities NUMERIC(14,3) kg.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Identity and access ─────────────────────────────
+
+model User {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  email            String    @unique @db.Citext
+  emailVerifiedAt  DateTime? @map("email_verified_at") @db.Timestamptz(6)
+  name             String
+  mobileE164       String?   @map("mobile_e164")
+  mobileVerifiedAt DateTime? @map("mobile_verified_at") @db.Timestamptz(6)
+  passwordHash     String    @map("password_hash")
+  totpSecretEnc    String?   @map("totp_secret_enc")
+  totpEnabledAt    DateTime? @map("totp_enabled_at") @db.Timestamptz(6)
+  // IMPL-27: the last TOTP time-step that authenticated; a code is accepted only for a strictly newer step.
+  totpLastStep     BigInt?   @map("totp_last_step")
+  status           String    @default("pending_verification")
+  failedLoginCount Int       @default(0) @map("failed_login_count")
+  lockedUntil      DateTime? @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions       UserSession[]
+  tokens         UserToken[]
+  consents       Consent[]
+  memberships    OrganizationMember[] @relation("member_user")
+  staffRoles     PlatformStaffRole[]  @relation("staff_user")
+  staffConflicts StaffConflict[]      @relation("conflict_user")
+  recoveryCodes  UserRecoveryCode[]
+
+  @@index([status])
+  @@map("users")
+}
+
+model UserSession {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  familyId      String    @map("family_id") @db.Uuid
+  refreshHash   String    @unique @map("refresh_hash")
+  ip            String?
+  uaHash        String?   @map("ua_hash")
+  mfaVerifiedAt DateTime? @map("mfa_verified_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokeReason  String?   @map("revoke_reason")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+  @@map("user_sessions")
+}
+
+// Implementation table (single-use hashed tokens for email verification, password reset and MFA challenges, §16.5).
+model UserToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  purpose   String
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, purpose])
+  @@map("user_tokens")
+}
+
+model Consent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  purpose       String
+  noticeVersion String    @map("notice_version")
+  grantedAt     DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  withdrawnAt   DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, purpose])
+  @@map("consents")
+}
+
+model Role {
+  id          String  @id @default(uuid(7)) @db.Uuid
+  code        String  @unique
+  scope       String
+  orgType     String? @map("org_type")
+  description String
+
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id   String @id @default(uuid(7)) @db.Uuid
+  code String @unique
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model PlatformStaffRole {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  roleId        String    @map("role_id") @db.Uuid
+  grantedBy     String?   @map("granted_by") @db.Uuid
+  approvedBy    String?   @map("approved_by") @db.Uuid
+  grantedAt     DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  adminActionId String?   @map("admin_action_id") @db.Uuid
+
+  user User @relation("staff_user", fields: [userId], references: [id])
+
+  @@map("platform_staff_roles")
+}
+
+model StaffConflict {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  kind       String
+  declaredAt DateTime  @default(now()) @map("declared_at") @db.Timestamptz(6)
+  endedAt    DateTime? @map("ended_at") @db.Timestamptz(6)
+  declaredBy String    @map("declared_by") @db.Uuid
+  note       String?
+
+  user User @relation("conflict_user", fields: [userId], references: [id])
+
+  @@map("staff_conflicts")
+}
+
+// ───────────────────────────── Organizations ─────────────────────────────
+
+model Organization {
+  id                           String    @id @default(uuid(7)) @db.Uuid
+  orgType                      String    @map("org_type")
+  subtype                      String?
+  legalName                    String    @map("legal_name")
+  tradeName                    String?   @map("trade_name")
+  gstin                        String?
+  gstinExemptionReason         String?   @map("gstin_exemption_reason")
+  panEnc                       String?   @map("pan_enc")
+  panHash                      String?   @map("pan_hash")
+  isCosmyInternalUnit          Boolean   @default(false) @map("is_cosmy_internal_unit")
+  udyamNo                      String?   @map("udyam_no")
+  fssaiNo                      String?   @map("fssai_no")
+  addressLine1                 String?   @map("address_line1")
+  addressLine2                 String?   @map("address_line2")
+  city                         String?
+  pincode                      String?
+  district                     String?
+  state                        String?
+  lat                          Decimal?  @db.Decimal(9, 6)
+  lng                          Decimal?  @db.Decimal(9, 6)
+  status                       String    @default("active")
+  verificationStatus           String    @default("draft") @map("verification_status")
+  verificationChecklistVersion String?   @map("verification_checklist_version")
+  reapplyAfter                 DateTime? @map("reapply_after") @db.Timestamptz(6)
+  riskLevel                    String?   @map("risk_level")
+  coiFlag                      Boolean   @default(false) @map("coi_flag")
+  beneficialOwnerName          String?   @map("beneficial_owner_name")
+  beneficialOwnerPanHash       String?   @map("beneficial_owner_pan_hash")
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  members            OrganizationMember[]
+  sites              Site[]
+  generator          Generator?
+  aggregator         Aggregator?
+  buyer              Buyer?
+  documents          Document[]
+  verifications      OrganizationVerification[]
+  applications       AggregatorApplication[]
+  capabilityGrants   OrgCapabilityGrant[]
+  collectionRequests CollectionRequest[]        @relation("collection_generator")
+  routedCollections  CollectionRequest[]        @relation("collection_aggregator")
+  storageLocations   StorageLocation[]
+  inventoryLots      InventoryLot[]
+  offers             MarketplaceOffer[]
+  buyerDeals         DealPass[]                 @relation("deal_buyer")
+  sellerDeals        DealPass[]                 @relation("deal_seller")
+  obligations        CommissionObligation[]     @relation("obligation_obligor")
+
+  @@index([orgType, verificationStatus])
+  @@index([pincode])
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  userId          String?   @map("user_id") @db.Uuid
+  roleId          String    @map("role_id") @db.Uuid
+  status          String    @default("invited")
+  invitedBy       String?   @map("invited_by") @db.Uuid
+  invitedEmail    String?   @map("invited_email") @db.Citext
+  inviteTokenHash String?   @unique @map("invite_token_hash")
+  inviteExpiresAt DateTime? @map("invite_expires_at") @db.Timestamptz(6)
+  joinedAt        DateTime? @map("joined_at") @db.Timestamptz(6)
+  removedAt       DateTime? @map("removed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org  Organization @relation(fields: [orgId], references: [id])
+  user User?        @relation("member_user", fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model Site {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  orgId                   String    @map("org_id") @db.Uuid
+  name                    String
+  address                 String
+  pincode                 String
+  lat                     Decimal?  @db.Decimal(9, 6)
+  lng                     Decimal?  @db.Decimal(9, 6)
+  contactName             String?   @map("contact_name")
+  contactMobile           String?   @map("contact_mobile")
+  estKgPerWeek            Decimal?  @map("est_kg_per_week") @db.Decimal(14, 3)
+  fryingOilPerDayBand     String?   @map("frying_oil_per_day_band")
+  collectionFrequency     String?   @map("collection_frequency")
+  assignedAggregatorOrgId String?   @map("assigned_aggregator_org_id") @db.Uuid
+  archivedAt              DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org                Organization        @relation(fields: [orgId], references: [id])
+  collectionRequests CollectionRequest[]
+
+  @@index([orgId])
+  @@index([pincode])
+  @@index([assignedAggregatorOrgId])
+  @@map("sites")
+}
+
+model Generator {
+  orgId               String    @id @map("org_id") @db.Uuid
+  agreementVersion    String?   @map("agreement_version")
+  agreementAcceptedAt DateTime? @map("agreement_accepted_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id])
+
+  @@map("generators")
+}
+
+model Aggregator {
+  orgId                 String    @id @map("org_id") @db.Uuid
+  capabilityStatus      String    @default("none") @map("capability_status")
+  approvedAt            DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedApplicationId String?   @map("approved_application_id") @db.Uuid
+  exceptionType         String?   @map("exception_type")
+  certificateDueBy      DateTime? @map("certificate_due_by") @db.Timestamptz(6)
+  servicePincodes       String[]  @default([]) @map("service_pincodes")
+  fssaiRecognitionRef   String?   @map("fssai_recognition_ref")
+  agreementVersion      String?   @map("agreement_version")
+  agreementAcceptedAt   DateTime? @map("agreement_accepted_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id])
+
+  @@map("aggregators")
+}
+
+model Buyer {
+  orgId               String    @id @map("org_id") @db.Uuid
+  eligibilityStatus   String    @default("pending") @map("eligibility_status")
+  requirementsNote    String?   @map("requirements_note")
+  agreementVersion    String?   @map("agreement_version")
+  agreementAcceptedAt DateTime? @map("agreement_accepted_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id])
+
+  @@map("buyers")
+}
+
+// ───────────────────────────── Audit, admin, settings, gates ─────────────────────────────
+
+model AuditLog {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  occurredAt        DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actorUserId       String?  @map("actor_user_id") @db.Uuid
+  actorPlatformRole String?  @map("actor_platform_role")
+  actorOrgId        String?  @map("actor_org_id") @db.Uuid
+  action            String
+  resourceType      String   @map("resource_type")
+  resourceId        String?  @map("resource_id")
+  before            Json?
+  after             Json?
+  reason            String?
+  requestId         String?  @map("request_id")
+  ip                String?
+  userAgentHash     String?  @map("user_agent_hash")
+  makerCheckerId    String?  @map("maker_checker_id") @db.Uuid
+
+  @@index([resourceType, resourceId])
+  @@index([actorUserId, occurredAt])
+  @@index([occurredAt])
+  @@map("audit_logs")
+}
+
+model AdminAction {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  actionType          String    @map("action_type")
+  targetType          String    @map("target_type")
+  targetId            String?   @map("target_id")
+  payload             Json
+  reason              String
+  makerId             String    @map("maker_id") @db.Uuid
+  makerAt             DateTime  @default(now()) @map("maker_at") @db.Timestamptz(6)
+  checkerId           String?   @map("checker_id") @db.Uuid
+  checkerAt           DateTime? @map("checker_at") @db.Timestamptz(6)
+  directorId          String?   @map("director_id") @db.Uuid
+  directorAt          DateTime? @map("director_at") @db.Timestamptz(6)
+  eligibleApproverIds String[]  @default([]) @map("eligible_approver_ids") @db.Uuid
+  status              String    @default("pending")
+  escalatedAt         DateTime? @map("escalated_at") @db.Timestamptz(6)
+  executedAt          DateTime? @map("executed_at") @db.Timestamptz(6)
+  // IMPL-01: immutable B9 Director audit values, captured at execution.
+  grossTotalTested    BigInt?   @map("gross_total_tested")
+  thresholdApplied    BigInt?   @map("threshold_applied")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@map("admin_actions")
+}
+
+model SystemSetting {
+  key            String    @id
+  value          Json
+  currentVersion Int       @map("current_version")
+  updatedAt      DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("system_settings")
+}
+
+model SystemSettingVersion {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  key           String
+  version       Int
+  value         Json
+  effectiveFrom DateTime @map("effective_from") @db.Timestamptz(6)
+  reason        String
+  makerId       String?  @map("maker_id") @db.Uuid
+  checkerId     String?  @map("checker_id") @db.Uuid
+  adminActionId String?  @map("admin_action_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([key, version])
+  @@index([key, effectiveFrom])
+  @@map("system_settings_versions")
+}
+
+model IdempotencyKey {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  key            String
+  endpoint       String
+  requestHash    String   @map("request_hash")
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([userId, key])
+  @@map("idempotency_keys")
+}
+
+model ReleaseGateSignoff {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  gate         String
+  checklist    Json
+  signedBy     String   @map("signed_by") @db.Uuid
+  signedAt     DateTime @default(now()) @map("signed_at") @db.Timestamptz(6)
+  evidenceRefs String[] @default([]) @map("evidence_refs")
+
+  @@unique([gate, signedAt])
+  @@map("release_gate_signoffs")
+}
+
+// §12 files: stored objects (private buckets, presigned access only, §16.10).
+// upload_status is an implementation column (IMPL-08): pending until the server has verified size, magic bytes and SHA-256.
+model File {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  orgId        String?   @map("org_id") @db.Uuid
+  bucket       String
+  objectKey    String    @unique @map("object_key")
+  sha256       String?
+  mime         String
+  sizeBytes    Int       @map("size_bytes")
+  uploadedBy   String    @map("uploaded_by") @db.Uuid
+  purpose      String
+  exifTakenAt  DateTime? @map("exif_taken_at") @db.Timestamptz(6)
+  scanStatus   String    @default("pending_scan") @map("scan_status")
+  uploadStatus String    @default("pending") @map("upload_status")
+  verifiedAt   DateTime? @map("verified_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  documents          Document[]
+  collectionEvidence CollectionEvidence[]
+
+  @@index([sha256])
+  @@index([orgId])
+  @@map("files")
+}
+
+// ───────────────────────────── Verification, documents, fraud flags (M1) ─────────────────────────────
+
+// §12 verification_checklists: configurable checklist per org type. Production verification requires counsel_confirmed_at.
+model VerificationChecklist {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  orgType            String    @map("org_type")
+  version            Int
+  items              Json
+  counselConfirmedAt DateTime? @map("counsel_confirmed_at") @db.Timestamptz(6)
+  counselRef         String?   @map("counsel_ref")
+  status             String    @default("draft")
+  adminActionId      String?   @map("admin_action_id") @db.Uuid
+  note               String?
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgType, version])
+  @@map("verification_checklists")
+}
+
+// §12 documents: KYC and compliance documents. A new upload supersedes; nothing is overwritten.
+model Document {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  docType      String    @map("doc_type")
+  fileId       String    @map("file_id") @db.Uuid
+  docNumber    String?   @map("doc_number")
+  issuedOn     DateTime? @map("issued_on") @db.Date
+  expiresOn    DateTime? @map("expires_on") @db.Date
+  status       String    @default("uploaded")
+  uploadedBy   String    @map("uploaded_by") @db.Uuid
+  reviewedBy   String?   @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote   String?   @map("review_note")
+  supersedesId String?   @unique @map("supersedes_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  file         File         @relation(fields: [fileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes   Document?    @relation("doc_supersedes", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy Document?    @relation("doc_supersedes")
+
+  @@index([orgId, docType, status])
+  @@index([expiresOn])
+  @@map("documents")
+}
+
+// §12 organization_verifications 🔒: one row per verification decision.
+model OrganizationVerification {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  orgId            String   @map("org_id") @db.Uuid
+  decision         String
+  checklistVersion Int?     @map("checklist_version")
+  checklist        Json?
+  reasonCode       String?  @map("reason_code")
+  note             String?
+  reviewerId       String?  @map("reviewer_id") @db.Uuid
+  adminActionId    String?  @map("admin_action_id") @db.Uuid
+  decidedAt        DateTime @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([orgId, decidedAt])
+  @@map("organization_verifications")
+}
+
+// §12 fraud_flags: detected anomalies for reviewers (never automatic decisions).
+model FraudFlag {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  ruleCode     String    @map("rule_code")
+  severity     String
+  resourceType String    @map("resource_type")
+  resourceId   String?   @map("resource_id")
+  orgId        String?   @map("org_id") @db.Uuid
+  details      Json?
+  status       String    @default("open")
+  handledBy    String?   @map("handled_by") @db.Uuid
+  handledAt    DateTime? @map("handled_at") @db.Timestamptz(6)
+  note         String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, severity])
+  @@index([orgId])
+  @@map("fraud_flags")
+}
+
+// ───────────────────────────── Aggregator onboarding (M1, §12) ─────────────────────────────
+
+model AggregatorApplication {
+  id                          String    @id @default(uuid(7)) @db.Uuid
+  orgId                       String    @map("org_id") @db.Uuid
+  applicantUserId             String    @map("applicant_user_id") @db.Uuid
+  certificateId               String?   @map("certificate_id") @db.Uuid
+  exceptionType               String?   @map("exception_type")
+  exceptionAdminActionId      String?   @map("exception_admin_action_id") @db.Uuid
+  practicalTrainingStatus     String?   @map("practical_training_status")
+  servicePincodes             String[]  @default([]) @map("service_pincodes")
+  storageSummary              String?   @map("storage_summary")
+  vehicles                    Json?
+  declarationVersion          String?   @map("declaration_version")
+  status                      String    @default("draft")
+  reasonCode                  String?   @map("reason_code")
+  reviewNote                  String?   @map("review_note")
+  reviewerId                  String?   @map("reviewer_id") @db.Uuid
+  adminActionId               String?   @map("admin_action_id") @db.Uuid
+  submittedAt                 DateTime? @map("submitted_at") @db.Timestamptz(6)
+  decidedAt                   DateTime? @map("decided_at") @db.Timestamptz(6)
+  reapplyAfter                DateTime? @map("reapply_after") @db.Timestamptz(6)
+  reapplyBlocked              Boolean   @default(false) @map("reapply_blocked")
+  reapplyClearedAdminActionId String?   @map("reapply_cleared_admin_action_id") @db.Uuid
+  createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org    Organization         @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  grants OrgCapabilityGrant[]
+
+  @@index([orgId])
+  @@map("aggregator_applications")
+}
+
+// §12 org_capability_grants 🔒: capability history; drives aggregators.capability_status.
+model OrgCapabilityGrant {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  orgId           String   @map("org_id") @db.Uuid
+  capability      String
+  action          String
+  resultingStatus String   @map("resulting_status")
+  applicationId   String?  @map("application_id") @db.Uuid
+  adminActionId   String?  @map("admin_action_id") @db.Uuid
+  makerId         String?  @map("maker_id") @db.Uuid
+  checkerId       String?  @map("checker_id") @db.Uuid
+  actor           String   @default("staff")
+  reason          String
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  org         Organization           @relation(fields: [orgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  application AggregatorApplication? @relation(fields: [applicationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([orgId, at])
+  @@map("org_capability_grants")
+}
+
+// ───────────────────────────── Collections (M2, §10, §11.10, §12) ─────────────────────────────
+
+model CollectionRequest {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  generatorOrgId        String    @map("generator_org_id") @db.Uuid
+  siteId                String    @map("site_id") @db.Uuid
+  estQty                Decimal   @map("est_qty") @db.Decimal(14, 3)
+  unit                  String
+  estQtyKg              Decimal   @map("est_qty_kg") @db.Decimal(14, 3)
+  densityKgPerL         Decimal?  @map("density_kg_per_l") @db.Decimal(6, 3)
+  ucoType               String    @map("uco_type")
+  preferredDate         DateTime  @map("preferred_date") @db.Date
+  window                String?
+  instructions          String?
+  aggregatorOrgId       String?   @map("aggregator_org_id") @db.Uuid
+  status                String    @default("requested")
+  statusBeforeDispute   String?   @map("status_before_dispute")
+  confirmationOverdueAt DateTime? @map("confirmation_overdue_at") @db.Timestamptz(6)
+  cancelledReason       String?   @map("cancelled_reason")
+  confirmedAt           DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  claimWindowEndsAt     DateTime? @map("claim_window_ends_at") @db.Timestamptz(6)
+  createdBy             String    @map("created_by") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  generatorOrg  Organization             @relation("collection_generator", fields: [generatorOrgId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  site          Site                     @relation(fields: [siteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  aggregatorOrg Organization?            @relation("collection_aggregator", fields: [aggregatorOrgId], references: [id], map: "collection_requests_aggregator_fkey", onDelete: NoAction, onUpdate: NoAction)
+  routes        CollectionRequestRoute[]
+  assignments   CollectionAssignment[]
+  records       CollectionRecord[]
+
+  @@index([aggregatorOrgId, status])
+  @@index([generatorOrgId, status])
+  @@index([preferredDate])
+  @@map("collection_requests")
+}
+
+model CollectionRequestRoute {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  requestId       String   @map("request_id") @db.Uuid
+  aggregatorOrgId String?  @map("aggregator_org_id") @db.Uuid
+  action          String
+  actorId         String?  @map("actor_id") @db.Uuid
+  reason          String?
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  request CollectionRequest @relation(fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([requestId])
+  @@map("collection_request_routes")
+}
+
+model CollectionAssignment {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  requestId      String    @map("request_id") @db.Uuid
+  agentUserId    String    @map("agent_user_id") @db.Uuid
+  vehicleNo      String?   @map("vehicle_no")
+  scheduledStart DateTime  @map("scheduled_start") @db.Timestamptz(6)
+  scheduledEnd   DateTime  @map("scheduled_end") @db.Timestamptz(6)
+  status         String    @default("active")
+  assignedBy     String    @map("assigned_by") @db.Uuid
+  replacedById   String?   @map("replaced_by_id") @db.Uuid
+  note           String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  request CollectionRequest  @relation(fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  records CollectionRecord[]
+
+  @@index([agentUserId, status])
+  @@map("collection_assignments")
+}
+
+model CollectionRecord {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  assignmentId       String    @map("assignment_id") @db.Uuid
+  requestId          String    @map("request_id") @db.Uuid
+  qtyKg              Decimal   @map("qty_kg") @db.Decimal(14, 3)
+  qtyL               Decimal?  @map("qty_l") @db.Decimal(14, 3)
+  density            Decimal?  @db.Decimal(6, 3)
+  densitySource      String?   @map("density_source")
+  densityRef         String?   @map("density_ref")
+  measurementMethod  String    @map("measurement_method")
+  scaleRef           String?   @map("scale_ref")
+  scaleStampingRef   String?   @map("scale_stamping_ref")
+  quality            Json?
+  contamination      Boolean   @default(false)
+  lat                Decimal?  @db.Decimal(9, 6)
+  lng                Decimal?  @db.Decimal(9, 6)
+  gpsAccuracyM       Int?      @map("gps_accuracy_m")
+  clientSubmittedAt  DateTime? @map("client_submitted_at") @db.Timestamptz(6)
+  serverReceivedAt   DateTime  @default(now()) @map("server_received_at") @db.Timestamptz(6)
+  agentUserId        String    @map("agent_user_id") @db.Uuid
+  supersedesId       String?   @unique @map("supersedes_id") @db.Uuid
+  supersedeReason    String?   @map("supersede_reason")
+  correctionKind     String?   @map("correction_kind")
+  createdByDisputeId String?   @map("created_by_dispute_id") @db.Uuid
+  adminActionId      String?   @map("admin_action_id") @db.Uuid
+  evidenceRefs       String[]  @default([]) @map("evidence_refs") @db.Uuid
+  idempotencyKey     String?   @unique @map("idempotency_key")
+  submittedBy        String    @map("submitted_by") @db.Uuid
+
+  assignment    CollectionAssignment      @relation(fields: [assignmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  request       CollectionRequest         @relation(fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes    CollectionRecord?         @relation("record_supersedes", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy  CollectionRecord?         @relation("record_supersedes")
+  confirmations CollectionConfirmation[]
+  evidence      CollectionEvidence[]
+  void          CollectionRecordVoid?
+  settlements   OfflineSettlementRecord[]
+  movements     InventoryMovement[]       @relation("movement_record")
+
+  @@index([requestId])
+  @@map("collection_records")
+}
+
+model CollectionConfirmation {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  recordId String   @map("record_id") @db.Uuid
+  party    String
+  decision String
+  userId   String   @map("user_id") @db.Uuid
+  note     String?
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  record CollectionRecord @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recordId, party, decision])
+  @@map("collection_confirmations")
+}
+
+model CollectionRecordVoid {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  recordId      String   @unique @map("record_id") @db.Uuid
+  disputeId     String   @map("dispute_id") @db.Uuid
+  adminActionId String   @map("admin_action_id") @db.Uuid
+  reason        String
+  at            DateTime @default(now()) @db.Timestamptz(6)
+
+  record CollectionRecord @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("collection_record_voids")
+}
+
+model CollectionEvidence {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  recordId  String   @map("record_id") @db.Uuid
+  fileId    String   @map("file_id") @db.Uuid
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  record CollectionRecord @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  file   File             @relation(fields: [fileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recordId, fileId], map: "collection_evidence_record_file_key")
+  @@index([fileId])
+  @@map("collection_evidence")
+}
+
+// §12 disputes (M2 creates `open` disputes; the workflow is M6).
+model Dispute {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  subjectType        String    @map("subject_type")
+  subjectId          String    @map("subject_id") @db.Uuid
+  category           String
+  affectsCommission  Boolean   @default(false) @map("affects_commission")
+  affectedSides      String[]  @default([]) @map("affected_sides")
+  raisedByOrgId      String?   @map("raised_by_org_id") @db.Uuid
+  raisedByUserId     String?   @map("raised_by_user_id") @db.Uuid
+  description        String
+  status             String    @default("open")
+  outcome            String?
+  outcomeRationale   String?   @map("outcome_rationale")
+  evidenceRefs       String[]  @default([]) @map("evidence_refs") @db.Uuid
+  slaDueAt           DateTime  @map("sla_due_at") @db.Timestamptz(6)
+  partyResponseDueAt DateTime? @map("party_response_due_at") @db.Timestamptz(6)
+  evidenceDueAt      DateTime? @map("evidence_due_at") @db.Timestamptz(6)
+  evidenceOverdueAt  DateTime? @map("evidence_overdue_at") @db.Timestamptz(6)
+  assignedTo         String?   @map("assigned_to") @db.Uuid
+  adminActionId      String?   @map("admin_action_id") @db.Uuid
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
+  appealDeadline     DateTime? @map("appeal_deadline") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, slaDueAt])
+  @@index([subjectType, subjectId])
+  @@map("disputes")
+}
+
+// §12 offline_settlement_records — Category B. No FK or code path to any gateway table (§7.1).
+model OfflineSettlementRecord {
+  id                         String    @id @default(uuid(7)) @db.Uuid
+  context                    String
+  dealId                     String?   @map("deal_id") @db.Uuid
+  collectionRecordId         String?   @map("collection_record_id") @db.Uuid
+  payerOrgId                 String    @map("payer_org_id") @db.Uuid
+  payeeOrgId                 String    @map("payee_org_id") @db.Uuid
+  reportedAmountPaise        BigInt    @map("reported_amount_paise")
+  currency                   String    @default("INR")
+  method                     String
+  referenceNo                String?   @map("reference_no")
+  settledOn                  DateTime  @map("settled_on") @db.Date
+  reportedByOrgId            String    @map("reported_by_org_id") @db.Uuid
+  reportedByUserId           String    @map("reported_by_user_id") @db.Uuid
+  evidenceFileId             String?   @map("evidence_file_id") @db.Uuid
+  status                     String    @default("reported")
+  counterReportedAmountPaise BigInt?   @map("counter_reported_amount_paise")
+  counterpartyUserId         String?   @map("counterparty_user_id") @db.Uuid
+  counterpartyActedAt        DateTime? @map("counterparty_acted_at") @db.Timestamptz(6)
+  disputeId                  String?   @map("dispute_id") @db.Uuid
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  collectionRecord CollectionRecord? @relation(fields: [collectionRecordId], references: [id], map: "offline_settlement_records_collection_fkey", onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([dealId])
+  @@index([collectionRecordId])
+  @@index([payerOrgId, referenceNo])
+  @@map("offline_settlement_records")
+}
+
+// IMPL-28 (§16.5 "recovery codes stored hashed"): single-use 2FA recovery codes. Only an HMAC of the code is stored.
+model UserRecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @unique @map("code_hash")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("user_recovery_codes")
+}
+
+// ───────────────────────────── Inventory and offers (M3) ─────────────────────────────
+
+// §12 storage_locations: aggregator storage. Archive only.
+model StorageLocation {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  name       String
+  address    String
+  pincode    String
+  capacityKg Decimal?  @map("capacity_kg") @db.Decimal(14, 3)
+  ownership  String
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org  Organization   @relation(fields: [orgId], references: [id])
+  lots InventoryLot[]
+
+  @@index([orgId])
+  @@map("storage_locations")
+}
+
+// §10.3, §12 inventory_lots. Quantities (kg, NUMERIC(14,3)) change only through inv_apply_movement().
+model InventoryLot {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  orgId             String    @map("org_id") @db.Uuid
+  lotCode           String    @map("lot_code")
+  storageLocationId String    @map("storage_location_id") @db.Uuid
+  source            String    @default("collection")
+  ucoGrade          String?   @map("uco_grade")
+  quality           Json?
+  qtyReceived       Decimal   @default(0) @map("qty_received") @db.Decimal(14, 3)
+  qtyReturnedIn     Decimal   @default(0) @map("qty_returned_in") @db.Decimal(14, 3)
+  qtyReserved       Decimal   @default(0) @map("qty_reserved") @db.Decimal(14, 3)
+  qtySold           Decimal   @default(0) @map("qty_sold") @db.Decimal(14, 3)
+  qtyAdjusted       Decimal   @default(0) @map("qty_adjusted") @db.Decimal(14, 3)
+  qtyAvailable      Decimal   @default(0) @map("qty_available") @db.Decimal(14, 3)
+  status            String    @default("active")
+  parentLotIds      String[]  @default([]) @map("parent_lot_ids") @db.Uuid
+  quarantinedByKind String?   @map("quarantined_by_kind")
+  quarantinedBy     String?   @map("quarantined_by") @db.Uuid
+  quarantineReason  String?   @map("quarantine_reason")
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(6)
+  createdBy         String    @map("created_by") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org             Organization        @relation(fields: [orgId], references: [id])
+  storageLocation StorageLocation     @relation(fields: [storageLocationId], references: [id])
+  movements       InventoryMovement[]
+  offers          MarketplaceOffer[]
+  dealItems       DealItem[]
+
+  @@unique([orgId, lotCode])
+  @@index([orgId, status])
+  @@map("inventory_lots")
+}
+
+// §10.3, §10.5, §12 inventory_movements 🔒: the inventory ledger.
+model InventoryMovement {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  lotId                 String   @map("lot_id") @db.Uuid
+  type                  String
+  qtyKg                 Decimal  @map("qty_kg") @db.Decimal(14, 3)
+  collectionRecordId    String?  @map("collection_record_id") @db.Uuid
+  correctionRecordId    String?  @map("correction_record_id") @db.Uuid
+  correctionOriginLotId String?  @map("correction_origin_lot_id") @db.Uuid
+  correctionKind        String?  @map("correction_kind")
+  reasonCode            String?  @map("reason_code")
+  reason                String?
+  dealItemId            String?  @map("deal_item_id") @db.Uuid
+  disputeId             String?  @map("dispute_id") @db.Uuid
+  evidenceRefs          String[] @default([]) @map("evidence_refs") @db.Uuid
+  adminActionId         String?  @map("admin_action_id") @db.Uuid
+  actorId               String?  @map("actor_id") @db.Uuid
+  at                    DateTime @default(now()) @db.Timestamptz(6)
+
+  lot              InventoryLot      @relation(fields: [lotId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  collectionRecord CollectionRecord? @relation("movement_record", fields: [collectionRecordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([lotId, at])
+  @@index([collectionRecordId])
+  @@map("inventory_movements")
+}
+
+// §10.5, §12 collection_losses 🔒 (written by M6 dispute resolutions).
+model CollectionLoss {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  aggregatorOrgId    String   @map("aggregator_org_id") @db.Uuid
+  collectionRecordId String   @map("collection_record_id") @db.Uuid
+  correctionRecordId String   @map("correction_record_id") @db.Uuid
+  originLotId        String   @map("origin_lot_id") @db.Uuid
+  qtyKg              Decimal  @map("qty_kg") @db.Decimal(14, 3)
+  reasonCode         String   @map("reason_code")
+  reason             String
+  disputeId          String   @map("dispute_id") @db.Uuid
+  adminActionId      String   @map("admin_action_id") @db.Uuid
+  fraudFlagId        String?  @map("fraud_flag_id") @db.Uuid
+  at                 DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([aggregatorOrgId])
+  @@map("collection_losses")
+}
+
+// §11.12, §12 marketplace_offers.
+model MarketplaceOffer {
+  id                        String    @id @default(uuid(7)) @db.Uuid
+  sellerOrgId               String    @map("seller_org_id") @db.Uuid
+  lotId                     String    @map("lot_id") @db.Uuid
+  qtyOffered                Decimal   @map("qty_offered") @db.Decimal(14, 3)
+  minOrderKg                Decimal?  @map("min_order_kg") @db.Decimal(14, 3)
+  indicativePricePaisePerKg BigInt    @map("indicative_price_paise_per_kg")
+  quality                   Json?
+  deliveryTerms             String?   @map("delivery_terms")
+  district                  String?
+  validUntil                DateTime  @map("valid_until") @db.Timestamptz(6)
+  status                    String    @default("draft")
+  createdBy                 String    @map("created_by") @db.Uuid
+  publishedAt               DateTime? @map("published_at") @db.Timestamptz(6)
+  closedAt                  DateTime? @map("closed_at") @db.Timestamptz(6)
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  seller Organization @relation(fields: [sellerOrgId], references: [id])
+  lot    InventoryLot @relation(fields: [lotId], references: [id])
+  deals  DealPass[]
+
+  @@index([status, district])
+  @@index([lotId])
+  @@map("marketplace_offers")
+}
+
+// ───────────────────────────── DealPass (M4, §9.1–§9.4, §11.13, §12) ─────────────────────────────
+
+// §12 deal_passes: deal identity and status. Status changes are checked against §11.13 by a DB guard trigger.
+model DealPass {
+  id                     String    @id @default(uuid(7)) @db.Uuid
+  dealCode               String    @unique @map("deal_code")
+  buyerOrgId             String    @map("buyer_org_id") @db.Uuid
+  sellerOrgId            String    @map("seller_org_id") @db.Uuid
+  aggregatorOrgId        String?   @map("aggregator_org_id") @db.Uuid
+  offerId                String    @map("offer_id") @db.Uuid
+  currentVersionId       String?   @map("current_version_id") @db.Uuid
+  acceptedVersionId      String?   @map("accepted_version_id") @db.Uuid
+  status                 String    @default("negotiating")
+  qualityStatus          String    @default("pending") @map("quality_status")
+  disputeHold            Boolean   @default(false) @map("dispute_hold")
+  confirmationOverdueAt  DateTime? @map("confirmation_overdue_at") @db.Timestamptz(6)
+  ewayBillMissingAt      DateTime? @map("eway_bill_missing_at") @db.Timestamptz(6)
+  ewayBillModeAtDispatch String?   @map("eway_bill_mode_at_dispatch")
+  settlementStatus       String    @default("not_reported") @map("settlement_status")
+  currentDeterminationId String?   @map("current_determination_id") @db.Uuid
+  finalQtyKg             Decimal?  @map("final_qty_kg") @db.Decimal(14, 3)
+  // SPEC-38: a one-sided cancel request is a Compliance-queue flag; it never cancels by itself.
+  cancelRequestedAt      DateTime? @map("cancel_requested_at") @db.Timestamptz(6)
+  cancelRequestedByOrgId String?   @map("cancel_requested_by_org_id") @db.Uuid
+  createdBy              String    @map("created_by") @db.Uuid
+  acceptedAt             DateTime? @map("accepted_at") @db.Timestamptz(6)
+  dispatchedAt           DateTime? @map("dispatched_at") @db.Timestamptz(6)
+  receivedAt             DateTime? @map("received_at") @db.Timestamptz(6)
+  claimWindowEndsAt      DateTime? @map("claim_window_ends_at") @db.Timestamptz(6)
+  quantityFinalAt        DateTime? @map("quantity_final_at") @db.Timestamptz(6)
+  completedAt            DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  buyer                Organization                @relation("deal_buyer", fields: [buyerOrgId], references: [id])
+  seller               Organization                @relation("deal_seller", fields: [sellerOrgId], references: [id])
+  offer                MarketplaceOffer            @relation(fields: [offerId], references: [id])
+  currentVersion       DealVersion?                @relation("deal_current_version", fields: [currentVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  acceptedVersion      DealVersion?                @relation("deal_accepted_version", fields: [acceptedVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentDetermination DealQuantityDetermination?  @relation("deal_current_determination", fields: [currentDeterminationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  versions             DealVersion[]               @relation("deal_versions")
+  confirmations        DealConfirmation[]
+  items                DealItem[]
+  determinations       DealQuantityDetermination[] @relation("deal_determinations")
+  obligations          CommissionObligation[]
+
+  @@index([buyerOrgId, status])
+  @@index([sellerOrgId, status])
+  @@index([status, claimWindowEndsAt])
+  @@map("deal_passes")
+}
+
+// §12 deal_versions 🔒: immutable terms. content_hash = SHA-256 of the dealpass-hash-v1 canonical form (AD-5).
+model DealVersion {
+  id                           String    @id @default(uuid(7)) @db.Uuid
+  dealId                       String    @map("deal_id") @db.Uuid
+  versionNo                    Int       @map("version_no")
+  kind                         String
+  parentVersionId              String?   @map("parent_version_id") @db.Uuid
+  proposedByOrgId              String?   @map("proposed_by_org_id") @db.Uuid
+  proposedByUserId             String?   @map("proposed_by_user_id") @db.Uuid
+  terms                        Json
+  qtyKg                        Decimal   @map("qty_kg") @db.Decimal(14, 3)
+  toleranceBps                 Int       @map("tolerance_bps")
+  pricePaisePerKg              BigInt    @map("price_paise_per_kg")
+  taxableValuePaise            BigInt    @map("taxable_value_paise")
+  gstFields                    Json      @map("gst_fields")
+  buyerCommissionRuleSnapshot  Json      @map("buyer_commission_rule_snapshot")
+  sellerCommissionRuleSnapshot Json      @map("seller_commission_rule_snapshot")
+  estBuyerCommissionPaise      BigInt    @map("est_buyer_commission_paise")
+  estSellerCommissionPaise     BigInt    @map("est_seller_commission_paise")
+  expiresAt                    DateTime  @map("expires_at") @db.Timestamptz(6)
+  contentHash                  String    @map("content_hash")
+  hashVersion                  String    @map("hash_version")
+  adminActionId                String?   @map("admin_action_id") @db.Uuid
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deal                DealPass                    @relation("deal_versions", fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  parent              DealVersion?                @relation("version_parent", fields: [parentVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children            DealVersion[]               @relation("version_parent")
+  currentOf           DealPass[]                  @relation("deal_current_version")
+  acceptedOf          DealPass[]                  @relation("deal_accepted_version")
+  confirmations       DealConfirmation[]
+  items               DealItem[]
+  basisOfDeterminations DealQuantityDetermination[] @relation("determination_basis")
+
+  @@unique([dealId, versionNo])
+  @@map("deal_versions")
+}
+
+// §12 deal_confirmations 🔒: every party action, with what the user saw.
+model DealConfirmation {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  dealId            String   @map("deal_id") @db.Uuid
+  dealVersionId     String   @map("deal_version_id") @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  type              String
+  determinationId   String?  @map("determination_id") @db.Uuid
+  confirmedValues   Json?    @map("confirmed_values")
+  reasonCode        String?  @map("reason_code")
+  reason            String?
+  dealStatusAtAction String  @map("deal_status_at_action")
+  contentHashSeen   String?  @map("content_hash_seen")
+  termsVersion      String?  @map("terms_version")
+  ip                String?
+  uaHash            String?  @map("ua_hash")
+  at                DateTime @default(now()) @db.Timestamptz(6)
+
+  deal          DealPass                   @relation(fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  version       DealVersion                @relation(fields: [dealVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  determination DealQuantityDetermination? @relation(fields: [determinationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([dealId, type])
+  @@map("deal_confirmations")
+}
+
+// §12 deal_items: which lots, and how much from each, are allocated (traceability).
+model DealItem {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  dealId             String   @map("deal_id") @db.Uuid
+  dealVersionId      String   @map("deal_version_id") @db.Uuid
+  lotId              String   @map("lot_id") @db.Uuid
+  qtyKg              Decimal  @map("qty_kg") @db.Decimal(14, 3)
+  reserveMovementId  String?  @map("reserve_movement_id") @db.Uuid
+  dispatchMovementId String?  @map("dispatch_movement_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  deal    DealPass     @relation(fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  version DealVersion  @relation(fields: [dealVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lot     InventoryLot @relation(fields: [lotId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([lotId])
+  @@index([dealId])
+  @@map("deal_items")
+}
+
+// §9.4, §12 deal_quantity_determinations 🔒: the only basis for commission accrual. Written only by post_determination.
+model DealQuantityDetermination {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  dealId          String   @map("deal_id") @db.Uuid
+  method          String
+  finalQtyKg      Decimal  @map("final_qty_kg") @db.Decimal(14, 3)
+  keptQtyKg       Decimal? @map("kept_qty_kg") @db.Decimal(14, 3)
+  returnedQtyKg   Decimal? @map("returned_qty_kg") @db.Decimal(14, 3)
+  dispatchedQtyKg Decimal? @map("dispatched_qty_kg") @db.Decimal(14, 3)
+  receivedQtyKg   Decimal? @map("received_qty_kg") @db.Decimal(14, 3)
+  basisVersionId  String?  @map("basis_version_id") @db.Uuid
+  pricePaisePerKg BigInt   @map("price_paise_per_kg")
+  qualityOutcome  String?  @map("quality_outcome")
+  isProvisional   Boolean  @default(false) @map("is_provisional")
+  evidenceRefs    String[] @default([]) @map("evidence_refs") @db.Uuid
+  rationale       String?
+  disputeId       String?  @map("dispute_id") @db.Uuid
+  adminActionId   String?  @unique @map("admin_action_id") @db.Uuid
+  supersedesId    String?  @unique @map("supersedes_id") @db.Uuid
+  createdBy       String?  @map("created_by") @db.Uuid
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  deal          DealPass                   @relation("deal_determinations", fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  basisVersion  DealVersion?               @relation("determination_basis", fields: [basisVersionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes    DealQuantityDetermination? @relation("determination_chain", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy  DealQuantityDetermination? @relation("determination_chain")
+  currentOf     DealPass[]                 @relation("deal_current_determination")
+  confirmations DealConfirmation[]
+  ledgerEntries CommissionLedgerEntry[]
+
+  @@index([dealId, at])
+  @@map("deal_quantity_determinations")
+}
+
+// ───────────────────────────── Commission, Category C (M4 minimum: rules, obligations, accrual/reversal) ─────────────────────────────
+
+// §12 commission_rules: versioned, effective-dated, activated only by maker-checker (AD-2, SPEC-35). No rule is seeded.
+model CommissionRule {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  side                    String
+  scope                   String
+  orgId                   String?   @map("org_id") @db.Uuid
+  basis                   String    @default("taxable_value_excl_gst")
+  rateBps                 Int       @map("rate_bps")
+  minPaise                BigInt?   @map("min_paise")
+  maxPaise                BigInt?   @map("max_paise")
+  gstRateBps              Int?      @map("gst_rate_bps")
+  sacCode                 String?   @map("sac_code")
+  effectiveFrom           DateTime  @map("effective_from") @db.Timestamptz(6)
+  effectiveTo             DateTime? @map("effective_to") @db.Timestamptz(6)
+  status                  String    @default("draft")
+  adminActionId           String?   @map("admin_action_id") @db.Uuid
+  // AD-2 condition: test-only rules exist only for synthetic development (APP_ENV local/test).
+  testOnly                Boolean   @default(false) @map("test_only")
+  commercialValidationRef String?   @map("commercial_validation_ref")
+  caValidationRef         String?   @map("ca_validation_ref")
+  supersedesRuleId        String?   @map("supersedes_rule_id") @db.Uuid
+  createdBy               String    @map("created_by") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([side, scope, status])
+  @@map("commission_rules")
+}
+
+// §12 commission_obligations: one per deal × side. Caches are written only by commission_post_entry().
+model CommissionObligation {
+  id                        String    @id @default(uuid(7)) @db.Uuid
+  dealId                    String    @map("deal_id") @db.Uuid
+  side                      String
+  obligorOrgId              String    @map("obligor_org_id") @db.Uuid
+  treatment                 String
+  ruleSnapshot              Json      @map("rule_snapshot")
+  status                    String    @default("pending")
+  disputeHold               Boolean   @default(false) @map("dispute_hold")
+  invoiceCorrectionRequired Boolean   @default(false) @map("invoice_correction_required")
+  accruedPaise              BigInt    @default(0) @map("accrued_paise")
+  balancePaise              BigInt    @default(0) @map("balance_paise")
+  activeInvoiceLineId       String?   @map("active_invoice_line_id") @db.Uuid
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  deal    DealPass                @relation(fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  obligor Organization            @relation("obligation_obligor", fields: [obligorOrgId], references: [id])
+  entries CommissionLedgerEntry[]
+
+  @@unique([dealId, side])
+  @@index([obligorOrgId, status])
+  @@map("commission_obligations")
+}
+
+// §9.8, §12 commission_ledger 🔒: the receivable ledger. Written only by commission_post_entry() (no app-role INSERT).
+model CommissionLedgerEntry {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  obligationId    String   @map("obligation_id") @db.Uuid
+  dealId          String   @map("deal_id") @db.Uuid
+  side            String
+  obligorOrgId    String   @map("obligor_org_id") @db.Uuid
+  entryType       String   @map("entry_type")
+  amountPaise     BigInt   @map("amount_paise")
+  gstPaise        BigInt   @default(0) @map("gst_paise")
+  currency        String   @default("INR")
+  basisPaise      BigInt?  @map("basis_paise")
+  taxTreatment    Json?    @map("tax_treatment")
+  determinationId String?  @map("determination_id") @db.Uuid
+  reversesEntryId String?  @unique @map("reverses_entry_id") @db.Uuid
+  allocationId    String?  @map("allocation_id") @db.Uuid
+  documentRef     String?  @map("document_ref")
+  adminActionId   String?  @map("admin_action_id") @db.Uuid
+  reasonCode      String?  @map("reason_code")
+  note            String?
+  at              DateTime @default(now()) @db.Timestamptz(6)
+
+  obligation    CommissionObligation       @relation(fields: [obligationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  determination DealQuantityDetermination? @relation(fields: [determinationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reverses      CommissionLedgerEntry?     @relation("ledger_reversal", fields: [reversesEntryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reversedBy    CommissionLedgerEntry?     @relation("ledger_reversal")
+
+  @@index([obligationId, at])
+  @@index([dealId])
+  @@map("commission_ledger")
+}
+
+// Registry of append-only (🔒) tables, maintained by ucoex_make_append_only() in migrations. Read-only for the app.
+model UcoexAppendOnlyTable {
+  tableName String @id @map("table_name")
+
+  @@map("ucoex_append_only_tables")
+}
+
+// Implementation table: Postgres-backed fixed-window rate limiting (§14 TM-T13 "Postgres-backed store for the pilot").
+model RateLimitBucket {
+  key         String
+  windowStart DateTime @map("window_start") @db.Timestamptz(6)
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@map("rate_limit_buckets")
+}

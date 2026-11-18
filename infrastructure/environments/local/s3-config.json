@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "ucoex-local",
+      "credentials": [
+        { "accessKey": "ucoex_local", "secretKey": "ucoex_local_only_secret" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

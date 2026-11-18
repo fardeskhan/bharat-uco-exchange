@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ucoex-api",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["apps/api/dist/main.js"],
+      "port": 4000
+    },
+    {
+      "name": "ucoex-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@ucoex/web", "start"],
+      "port": 3000
+    }
+  ]
+}
