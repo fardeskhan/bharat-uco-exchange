@@ -8,6 +8,10 @@ export const JOB_QUEUES = [
   'settlement-one-sided-flag', // daily: TM-D7 one-sided settlement claims older than 7 days → fraud flag
   'offer-expiry', // hourly: published offers past valid_until → expired (§11.12)
   'inventory-mass-balance', // nightly: lot quantities vs the movement ledger (§10.3 mass balance, O-08 inventory part)
+  'deal-version-expiry', // hourly: negotiating deals whose latest version passed expires_at → expired (P-01)
+  'deal-non-response', // daily: dispatch with no receipt after P-03 days → flag + non_response dispute; no status change, no accrual
+  'deal-reservation-alert', // daily: accepted and not dispatched after P-09 days → flag only; never releases
+  'claim-window-close', // hourly: completion check of quantity_final deals (§9.7); deadlines never accrue anything
 ] as const;
 
 export type JobQueue = (typeof JOB_QUEUES)[number];
@@ -20,4 +24,8 @@ export const JOB_SCHEDULES: Record<JobQueue, string> = {
   'settlement-one-sided-flag': '0 2 * * *', // 02:00 IST
   'offer-expiry': '20 * * * *', // hourly
   'inventory-mass-balance': '0 3 * * *', // 03:00 IST, with the nightly integrity window (§16.9)
+  'deal-version-expiry': '25 * * * *', // hourly
+  'deal-non-response': '10 2 * * *', // 02:10 IST
+  'deal-reservation-alert': '20 2 * * *', // 02:20 IST
+  'claim-window-close': '35 * * * *', // hourly
 };

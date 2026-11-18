@@ -6,6 +6,7 @@ import { AppModule } from './app.module';
 import { AdminActionsService } from './modules/admin/actions/admin-actions.service';
 import { FoundingCertificateJob } from './modules/aggregator-onboarding/onboarding.controllers';
 import { CollectionsService } from './modules/collections/collections.service';
+import { DealFulfilmentService } from './modules/dealpass/deal-fulfilment.service';
 import { VerificationService } from './modules/organizations/verification.service';
 import { SettlementsService } from './modules/settlements/settlements.service';
 import { InventoryService } from './modules/inventory/inventory.service';
@@ -29,6 +30,10 @@ async function main(): Promise<void> {
     'settlement-one-sided-flag': () => app.get(SettlementsService).flagStaleOneSided(new Date()),
     'offer-expiry': () => app.get(OffersService).runExpiry(new Date()),
     'inventory-mass-balance': () => app.get(InventoryService).runMassBalanceCheck(),
+    'deal-version-expiry': () => app.get(DealFulfilmentService).runVersionExpiry(new Date()),
+    'deal-non-response': () => app.get(DealFulfilmentService).runNonResponse(new Date()),
+    'deal-reservation-alert': () => app.get(DealFulfilmentService).runReservationAlert(new Date()),
+    'claim-window-close': () => app.get(DealFulfilmentService).runCompletion(new Date()),
   };
 
   for (const queue of JOB_QUEUES) {

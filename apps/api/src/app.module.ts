@@ -16,7 +16,8 @@ import { AdminCollectionsController, CollectionExportsController, CollectionsCon
   from './modules/collections/collections.controller';
 import { CollectionsService } from './modules/collections/collections.service';
 import { FraudFlagsController, FraudFlagsService } from './modules/compliance/fraud-flags.service';
-import { CollectionSettlementsController, SettlementsController, SettlementsService } from './modules/settlements/settlements.service';
+import { CollectionSettlementsController, DealSettlementsController, SettlementsController, SettlementsService }
+  from './modules/settlements/settlements.service';
 import { InventoryActions } from './modules/inventory/inventory-actions';
 import { AdminInventoryController, LotsController, StorageController } from './modules/inventory/inventory.controller';
 import { InventoryService } from './modules/inventory/inventory.service';
@@ -25,7 +26,9 @@ import { CommissionActions } from './modules/commission/commission-actions';
 import { AdminCommissionController, CommissionController } from './modules/commission/commission.controller';
 import { CommissionRulesService } from './modules/commission/commission-rules.service';
 import { CommissionService } from './modules/commission/commission.service';
+import { DealFulfilmentService } from './modules/dealpass/deal-fulfilment.service';
 import { DealsController } from './modules/dealpass/deals.controller';
+import { DealsService } from './modules/dealpass/deals.service';
 import { DeterminationService } from './modules/dealpass/determination.service';
 import { RelatedPartyService } from './modules/dealpass/related-party.service';
 import { VersionHashService } from './modules/dealpass/version-hash.service';
@@ -67,7 +70,7 @@ export class AppModule {
         AdminVerificationController, AdminFilesController, FraudFlagsController, AdminOnboardingController,
         CollectionsController, CollectionExportsController, AdminCollectionsController, CollectionSettlementsController, SettlementsController,
         StorageController, LotsController, AdminInventoryController, OffersController, MarketplaceController,
-        DealsController, CommissionController, AdminCommissionController,
+        DealsController, DealSettlementsController, CommissionController, AdminCommissionController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -107,6 +110,8 @@ export class AppModule {
         DeterminationService,
         VersionHashService,
         RelatedPartyService,
+        DealsService,
+        DealFulfilmentService,
         // Guard order matters: IP rate limit → authentication → org/staff policy (§5.1).
         { provide: APP_GUARD, useClass: IpRateLimitGuard },
         { provide: APP_GUARD, useClass: AuthGuard },
