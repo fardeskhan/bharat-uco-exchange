@@ -897,7 +897,8 @@ The check runs on every relevant event (determination posted, quality accepted, 
 **Worked example (GST shown at an *illustrative* 10%; the real rate awaits the CA)**
 
 | Step | Ledger entries for obligation o | LB(o) | Line gross | IB(line) | Δ(o) | R1 |
-|---|---|---|---|---|---|---|| 1. Accrual ₹1,000 | accrual +100000 | 100000 | — | — | 100000 | ✓ 0+100000 |
+|---|---|---|---|---|---|---|
+| 1. Accrual ₹1,000 | accrual +100000 | 100000 | — | — | 100000 | ✓ 0+100000 |
 | 2. Invoice issued | invoice_gst +10000. Coverage(accrual → line) | 110000 | 110000 | 110000 | 0 | ✓ |
 | 3. Payment ₹500 allocated | payment −45455 / −4545 | 60000 | | 60000 | 0 | ✓ |
 | 4. Cheque bounces (allocation reversed) | payment_reversal +45455 / +4545 | 110000 | | 110000 | 0 | ✓ |
@@ -1796,7 +1797,8 @@ Additional rules:
 | POST | /admin/disputes/{id}/appeal-decision | appealed → closed | `dispute:appeal:decide` (Super Admin or Independent Reviewer, not involved before) |
 | POST | /admin/commission/rules | Create a rule → admin_action | `finance:commission` → checker (§5.4) |
 | POST | /admin/commission/obligations/{id}/correct · /waive · /reverse · /write-off · /credit-refund | S6, S7, §9.10 | `finance:commission` → checker (§5.4) |
-| POST | /admin/commission/invoices (draft) · /{id}/add-lines · /{id}/remove-line (draft only) · /{id}/issue · /{id}/supplementary-lines · /{id}/credit-notes · /{id}/cancel | §11.16 (cancel → admin_action) | `finance:commission` || POST | /admin/commission/payments · /{id}/verify · /{id}/reject · /{id}/allocate · /{id}/reverse | Receipts | record `finance:commission`. Verify needs `finance:payment:verify` and verifier ≠ recorder. Reverse → admin_action |
+| POST | /admin/commission/invoices (draft) · /{id}/add-lines · /{id}/remove-line (draft only) · /{id}/issue · /{id}/supplementary-lines · /{id}/credit-notes · /{id}/cancel | §11.16 (cancel → admin_action) | `finance:commission` |
+| POST | /admin/commission/payments · /{id}/verify · /{id}/reject · /{id}/allocate · /{id}/reverse | Receipts | record `finance:commission`. Verify needs `finance:payment:verify` and verifier ≠ recorder. Reverse → admin_action |
 | POST | /admin/academy/refunds `{transaction_id, kind, amount_paise, reason_code, note}` | Refund request → admin_action | `finance:refund` → checker (§5.4) |
 | POST | /admin/academy/refunds/{id}/retry · /cancel | failed → processing / approved or failed → cancelled (→ admin_action) | `finance:refund` → checker (§5.4) |
 | POST | /admin/academy/payments/{id}/reconcile | Re-fetch from the gateway | `finance:payments` |
@@ -2695,7 +2697,8 @@ These bind the implementation specification and every developer, human or AI.
 | O-01 | Network drops during collection submit, then retry | Exactly one record (idempotency) |
 | O-02 | Two buyers accept deals on the last 500 kg at the same moment | One succeeds. The other gets 409 `INSUFFICIENT_QUANTITY`. Stock never goes negative |
 | O-03 | Email provider down | Notification job retries with backoff. Dead-letter after 5 attempts. Admin alert. The business action has still succeeded |
-| O-04 | Worker crash during webhook processing | Event reprocessed on restart. Idempotent outcome || O-05 | Restore last night's backup into a fresh project | App boots and integrity checks pass. Time recorded (within RTO) |
+| O-04 | Worker crash during webhook processing | Event reprocessed on restart. Idempotent outcome |
+| O-05 | Restore last night's backup into a fresh project | App boots and integrity checks pass. Time recorded (within RTO) |
 | O-06 | Deal confirmation overdue for P-03 days | `confirmation_overdue_at` flag set and a `non_response` dispute opened. No status change. Compliance notified |
 | O-07 | Dispute SLA breached | Escalation notification to the Super Admin |
 | O-08 | Nightly integrity check (ledger sums, mass balance, enrollment vs payment) | Report shows 0 violations, otherwise an alert |
