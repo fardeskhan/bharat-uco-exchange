@@ -70,6 +70,25 @@ describe('dealpass-hash-v1 canonical form (AD-5)', () => {
     expect(() => canonicalDealVersionV1({ ...base, expiresAt: new Date('nonsense') })).toThrow(CanonicalisationError);
   });
 
+  it('HASH-01: refuses an object whose keys collide after NFC normalisation, at any depth, and accepts the same key once', () => {
+    const composed = 'café';
+    const decomposed = 'café';
+    expect(composed).not.toBe(decomposed);
+    expect(composed).toBe(decomposed.normalize('NFC'));
+    expect(() => canonicalJson({ [composed]: '1', [decomposed]: '2' })).toThrow(CanonicalisationError);
+    expect(() => canonicalJson({ terms: { quality: { [composed]: '1', [decomposed]: '1' } } })).toThrow(/collide after NFC/);
+    expect(() => canonicalDealVersionV1({ ...base, terms: { [composed]: 'x', [decomposed]: 'y' } })).toThrow(CanonicalisationError);
+    // A single decomposed key is written in its NFC form, so it hashes like the composed key.
+    expect(canonicalJson({ [decomposed]: '1' })).toBe(canonicalJson({ [composed]: '1' }));
+    expect(canonicalJson({ [decomposed]: '1' })).toBe(`{"${composed}":"1"}`);
+  });
+
+  it('sorts keys by their NFC form, so the order does not depend on how a key was typed', () => {
+    // Decomposed "é" sorts before "f" by raw code units (0x65 < 0x66), but its NFC form "é" (0xE9) sorts after "f".
+    expect(canonicalJson({ 'é': 1, f: 2 })).toBe('{"f":2,"é":1}');
+    expect(canonicalJson({ 'é': 1, f: 2 })).toBe('{"f":2,"é":1}');
+  });
+
   it('normalises strings to NFC so visually identical text hashes identically', () => {
     expect(canonicalJson({ note: 'Café' })).toBe(canonicalJson({ note: 'Café' }));
   });

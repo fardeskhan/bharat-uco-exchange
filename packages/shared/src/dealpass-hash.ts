@@ -56,12 +56,21 @@ export function canonicalJson(value: unknown): string {
         return JSON.stringify(value.toISOString());
       }
       if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+      // HASH-01: keys are NFC-normalised before sorting, and two distinct keys that become the same text after normalisation
+      // (for example a composed and a decomposed "é") have no single canonical form, so the object is refused rather than one
+      // value silently winning.
       const obj = value as Record<string, unknown>;
-      const keys = Object.keys(obj).sort();
+      const byNormalised = new Map<string, string>();
+      for (const k of Object.keys(obj)) {
+        const n = k.normalize('NFC');
+        if (byNormalised.has(n)) throw new CanonicalisationError(`keys ${JSON.stringify(byNormalised.get(n))} and ${JSON.stringify(k)} collide after NFC normalisation`);
+        byNormalised.set(n, k);
+      }
       const parts: string[] = [];
-      for (const k of keys) {
+      for (const n of [...byNormalised.keys()].sort()) {
+        const k = byNormalised.get(n)!;
         if (obj[k] === undefined) throw new CanonicalisationError(`undefined value at key ${k}`);
-        parts.push(`${JSON.stringify(k.normalize('NFC'))}:${canonicalJson(obj[k])}`);
+        parts.push(`${JSON.stringify(n)}:${canonicalJson(obj[k])}`);
       }
       return `{${parts.join(',')}}`;
     }
