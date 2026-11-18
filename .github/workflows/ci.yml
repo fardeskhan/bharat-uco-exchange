@@ -34,7 +34,7 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
 
-      - name: Create database roles (same model as local: owner runs migrations, app role is restricted)
+      - name: "Create database roles (same model as local: owner runs migrations, app role is restricted)"
         env:
           PGPASSWORD: postgres_ci_only
         run: |
