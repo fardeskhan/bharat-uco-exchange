@@ -158,11 +158,33 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
     const owner = await newUser(ctx, 'rej');
     const org = await createOrg(ctx, owner, 'buyer');
     const p = await proposeSuspend(org.id);
-    expect((await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(comp)).send({ reason: 'Maker cannot reject' })).status).toBe(403);
-    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(sa2)).send({ reason: 'Insufficient grounds (synthetic)' });
+    expect((await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(comp))
+      .send({ reason: 'Maker cannot reject', ...(await reauth(comp)) })).status).toBe(403);
+    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(sa2))
+      .send({ reason: 'Insufficient grounds (synthetic)', ...(await reauth(sa2)) });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('rejected');
     expect((await ctx.owner.organization.findUniqueOrThrow({ where: { id: org.id } })).status).toBe('active');
+  });
+
+  it('SVC-09 (§13.12): a rejection needs 2FA re-authentication, like an approval; without it nothing changes', async () => {
+    const owner = await newUser(ctx, 'rej2');
+    const org = await createOrg(ctx, owner, 'buyer');
+    const p = await proposeSuspend(org.id);
+    const url = `/api/v1/admin/actions/${p.body.id}/reject`;
+    // No credentials at all: refused by validation before anything is decided.
+    expect((await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'No step-up given (synthetic)' })).status).toBe(400);
+    // A wrong password with a current code: 401 REAUTH_FAILED, audited.
+    const bad = await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'Wrong password (synthetic)', ...(await reauth(sa2)), password: 'not-the-password-1' });
+    expect([bad.status, bad.body.error.code]).toEqual([401, 'REAUTH_FAILED']);
+    // A malformed code: 400.
+    expect((await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'Bad code (synthetic)', password: 'x', totp_code: '12ab56' })).status).toBe(400);
+    const a = await ctx.owner.adminAction.findUniqueOrThrow({ where: { id: p.body.id } });
+    expect([a.status, a.checkerId]).toEqual(['pending', null]);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'user.reauth_failed', resourceId: sa2.userId } })).toBeGreaterThan(0);
+    // With step-up, the same checker can reject.
+    const ok = await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'Insufficient grounds (synthetic)', ...(await reauth(sa2)) });
+    expect([ok.status, ok.body.status]).toEqual([200, 'rejected']);
   });
 
   it('MC-07: an expired temporary Independent Reviewer grant can no longer approve', async () => {

@@ -223,7 +223,15 @@ export default function Admin() {
                 <input className="input" type="password" name="password" required autoComplete="current-password" placeholder="Your password" aria-label="Password" />
                 <input className="input" name="totp_code" required pattern="\d{6}" inputMode="numeric" placeholder="Authenticator code" aria-label="Authenticator code" />
                 <button className="btn" disabled={busy}>Approve</button>
-                <button type="button" className="btn" disabled={busy} onClick={() => { const reason = ask('Rejection reason'); if (reason) void act(() => post(`/admin/actions/${a.id}/reject`, { reason }), 'Rejected.'); }}>Reject</button>
+                <button type="button" className="btn" disabled={busy} onClick={(e) => {
+                  // SVC-09 (§13.12): a rejection needs the same password + authenticator code as an approval.
+                  const f = e.currentTarget.form;
+                  if (!f || !f.reportValidity()) return;
+                  const reason = ask('Rejection reason');
+                  if (!reason) return;
+                  const field = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value;
+                  void act(() => post(`/admin/actions/${a.id}/reject`, { reason, password: field('password'), totp_code: field('totp_code') }), 'Rejected.');
+                }}>Reject</button>
               </form>
             </div>))}
         </section>)}

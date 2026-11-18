@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FoundingCertificateJob } from '../src/modules/aggregator-onboarding/onboarding.controllers';
-import { bearer, createOrg, http, newStaff, newUser, Session, startApp, StaffSession, TestCtx } from './helpers';
+import { bearer, createOrg, http, newStaff, newUser, reauth, Session, startApp, StaffSession, TestCtx } from './helpers';
 import { approveAction, verifiedOrg } from './helpers-m1';
 
 let ctx: TestCtx;
@@ -85,7 +85,8 @@ describe('Aggregator onboarding (v3.2 §8.3, §11.3, B13; Release A founding pat
     expect(rec1.status).toBe(202);
     // F-10: the maker cannot also be the checker.
     expect((await approveAction(ctx, comp, rec1.body.id)).status).toBe(403);
-    const back = await http(ctx).post(`/api/v1/admin/actions/${rec1.body.id}/reject`).set(bearer(ir)).send({ reason: 'Check the vehicle list again' });
+    const back = await http(ctx).post(`/api/v1/admin/actions/${rec1.body.id}/reject`).set(bearer(ir))
+      .send({ reason: 'Check the vehicle list again', ...(await reauth(ir)) });
     expect(back.status).toBe(200);
     expect((await ctx.owner.aggregatorApplication.findUniqueOrThrow({ where: { id: d.body.id } })).status).toBe('under_review');
 

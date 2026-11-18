@@ -165,8 +165,10 @@ export class AdminActionsService {
 
   // ───────── reject ─────────
 
-  async reject(id: string, approverId: string, reason: string, req?: AppRequest) {
+  /** SVC-09 (§13.12): a rejection is a checker decision and needs the same 2FA re-authentication as an approval. */
+  async reject(id: string, approverId: string, reason: string, reauth: { password?: string; totp_code?: string }, req?: AppRequest) {
     if (!reason || reason.trim().length < 5) throw Errors.business('REASON_REQUIRED', 'A reason of at least 5 characters is required.');
+    await this.reauth.verify(approverId, reauth.password, reauth.totp_code, req);
     try {
       return await this.prisma.$transaction(async (tx) => {
         const a = await this.lock(tx, id);
