@@ -1,13 +1,44 @@
-# COSMY UCO Exchange (UCOEX)
+# Bharat UCO Exchange
 
-A controlled B2B operating platform for used cooking oil in Maharashtra: collections, inventory, DealPass, commission and compliance.
+B2B operating platform for used cooking oil (UCO) collection, aggregation, trading, and related operations.
 
-- **Canonical specification:** [cosmy-master-plan-v3.2.md](cosmy-master-plan-v3.2.md). Nothing in the code may contradict it without a recorded, approved amendment.
-- **Planning and governance:** [planning/](planning/README.md), including the [authorisation record](planning/authorisation-record.md), [gate register](planning/gate-register.md), [task board](planning/task-board.md) and [daily reports](planning/reports/).
+**Legal entity:** COSMY Group  
+**Product:** Bharat UCO Exchange  
+**Legacy name:** COSMY UCO Exchange (UCOEX)
 
-## Status
+## Repository status
 
-Release A, Milestone 0 (foundation) in progress. **Local development only.** No cloud environment exists until a hosting provider passes CORP-04. No real participant data may be used anywhere until G1 is signed. `APP_ENV=production` refuses to start.
+This repository is the home for Bharat UCO Exchange. It was created separately from `cosmy-bos`; that is a distinct COSMY ERP/BOS codebase and is not copied here.
+
+The UCOEX application source was imported **with its full Git history** on 18 November 2026, by merging the UCOEX history (which contains the reviewed M4 commits `cddd262`, `9406588`, `ff5f5eb` and `7447e5f`) with this repository's initial history. Nothing was rewritten. The provenance record, including the verification performed, is [docs/governance/source-import.md](docs/governance/source-import.md).
+
+**Local development only.** No cloud environment exists until a hosting provider passes CORP-04. No real participant data may be used anywhere until G1 is signed. `APP_ENV=production` refuses to start.
+
+## Canonical specification
+
+- [cosmy-master-plan-v3.2.md](cosmy-master-plan-v3.2.md) (repository root) is the exact committed v3.2 source (`48c43bc`, blob `70d796a`, 3,063 lines). Code comments, planning documents and review references cite it.
+- [docs/spec/cosmy-master-plan-v3.2.md](docs/spec/cosmy-master-plan-v3.2.md) is the copy added when this repository was initialised. Its content is identical except that it lacks the final empty line (see the import record). Nothing in the code may contradict the specification without a recorded, approved amendment.
+
+## Architecture constraints
+
+- Modular monolith: Next.js frontend, NestJS API, PostgreSQL 16, `pg-boss` for durable background jobs, private object storage.
+- Mumbai cloud region target; provider selection/verification remains an open decision.
+- Organisation-level authorization; cross-organisation resource access must not disclose existence.
+- Financial ledgers are append-only; corrections use reversals or superseding entries.
+- Quantities use `NUMERIC(14,3)` kilograms; monetary amounts use integer paise.
+- COSMY does not hold, route, escrow, or wallet buyer-seller UCO settlement funds.
+- Separate financial flows: Academy gateway receipts, buyer-seller direct settlement, and COSMY commission.
+- DealPass contact reveal requires both organisation owners to accept the same current version/hash.
+- No automatic collection confirmation, reservation release, dispute decision, or rejection of late evidence.
+- Versioned/effective-dated settings require maker-checker.
+- G0–G3 release gates must not be bypassed.
+
+## Current delivery governance
+
+- M4 Increment 1: reviewed, but not accepted. Open findings stay visible.
+- M4 Increment 2: development authorised by the product owner on 18 November 2026; target 24 November 2026.
+- Acceptance findings and stability gates remain visible; deadline pressure does not waive security, financial integrity, or release gates.
+- Planning and governance: [planning/](planning/README.md), including the [authorisation record](planning/authorisation-record.md), [gate register](planning/gate-register.md), [task board](planning/task-board.md) and [daily reports](planning/reports/).
 
 ## Layout
 
@@ -16,8 +47,9 @@ apps/api        NestJS modular monolith (REST, /api/v1)
 apps/web        Next.js App Router web app
 packages/shared money (paise) and kg utilities, commission calculation, permission codes
 database        Prisma schema, migrations (including raw-SQL controls), generated client
-infrastructure  local Docker Compose (Postgres 16; MinIO and MailHog behind profiles)
+infrastructure  local Docker Compose (Postgres 16; SeaweedFS and MailHog behind profiles)
 planning        specification review, gates, decisions, task board, reports
+docs            specification copy and governance records
 ```
 
 ## Local setup (Windows, macOS or Linux)
@@ -79,3 +111,7 @@ Integration tests connect as the restricted `ucoex_app` role, so database-level 
 ## Rules that bind every change
 
 See v3.2 §19.9 (implementation guardrails). In short: three money categories never mix; integer paise and `NUMERIC(14,3)` kg; append-only ledgers; server-side org authorization on every endpoint; maker-checker for sensitive actions; no automatic decisions because a deadline passed; synthetic data only in development and CI.
+
+## Security
+
+Do not commit secrets, production credentials, customer data, private keys, database dumps, or real participant evidence. Use synthetic fixtures and environment-variable templates.
