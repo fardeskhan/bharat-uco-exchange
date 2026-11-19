@@ -81,6 +81,11 @@ jobs:
 
   secrets-scan:
     runs-on: ubuntu-latest
+    # gitleaks-action lists the pull request's commits through the API; with only contents:read it fails with
+    # "Resource not accessible by integration" before scanning anything.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:

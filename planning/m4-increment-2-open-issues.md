@@ -32,7 +32,15 @@ Started 18 November 2026. Authorisation: product owner, 18 Nov 2026 (M4 Incremen
 | SPEC-46 | §11.13 amendments: §13.8 says the counterparty accepts; §11.13 says "both parties then accept it" | Both parties' owners accept the amendment (stricter reading) | COSMY (confirm) |
 | SPEC-47 | §9.7 waiver `{determination_id, content_hash}`: which content hash? | The content hash of the version in force (accepted version) | COSMY (confirm) |
 | SPEC-48 | B6 had no setting key | New versioned setting `provisional_accrual_on_quantity_dispute` (financial; seeded `true` = the B6 RECOMMENDED value; maker-checker to change) | COSMY (formal approval of B6) |
-| SPEC-49 | P-03 reminders on days 2 and 5 | Not implemented yet; the day-7 case (flag + `non_response` dispute) is | Open — Increment 2 backlog |
+| SPEC-49 | P-03 reminders on days 2 and 5: P-03 has a setting for the case day only | Implemented with days 2 and 5 as constants from §3.3 (not a setting); each reminder once per deal, audited, nothing decided | COSMY: whether the reminder days should become versioned settings |
+
+## D. Defects found during Increment 2
+
+| ID | Found by | Defect | Fix | Evidence |
+|---|---|---|---|---|
+| INC2-D1 | First GitHub CI run (Linux), stability run 5 of 5 | Two concurrent acceptances on the same lot deadlocked (40P01 → 500 instead of 409): the deal item's FK took KEY SHARE on the lot before the reservation's FOR UPDATE | Lock the lot FOR UPDATE before inserting the deal item (acceptance and quantity amendment) | O-02 test now repeats the race 5 times; local full suite 262/262; Linux CI re-run pending |
+| INC2-D2 | First GitHub CI run | The workflow file never parsed, so CI had never run in any repository | Quoted step name (`af76e01`) | CI executed on 18 Nov |
+| INC2-D3 | First GitHub CI run | secrets-scan (gitleaks) failed before scanning: missing `pull-requests: read` | Job-level permission added | Linux CI re-run pending |
 
 ## C. Known limitations of this increment so far
 
