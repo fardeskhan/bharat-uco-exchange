@@ -5,6 +5,7 @@ import { AuditService } from '../../platform/audit.service';
 import { openDisputeRow } from '../../platform/dispute-writer';
 import { AppError, Errors } from '../../platform/errors';
 import { raiseFlag } from '../../platform/flag-writer';
+import { MailService } from '../../platform/mail.service';
 import { PrismaService, Tx } from '../../platform/prisma.service';
 import type { AppRequest, OrgContext } from '../../platform/request';
 import { InventoryService } from '../inventory/inventory.service';
@@ -15,6 +16,9 @@ import { DeterminationService } from './determination.service';
 import { VersionHashService } from './version-hash.service';
 
 const DAY = 86400_000;
+/** P-03 reminder days (§3.3: "Reminders on days 2 and 5. Case opens day 7"); the case day itself is the versioned setting. */
+const REMINDER_DAYS = [2, 5];
+const OWNER_ROLE_ID = '0195f000-0000-7000-8000-000000000101';
 
 /**
  * DealPass fulfilment (v3.2 §4.3 steps 4–9, §9.4–§9.7, §11.13; M4 Increment 2): dispatch, receipt with the B7 tolerance rule and
@@ -33,6 +37,7 @@ export class DealFulfilmentService {
     private readonly deals: DealsService,
     private readonly determinations: DeterminationService,
     private readonly hasher: VersionHashService,
+    private readonly mail: MailService,
   ) {}
 
   /** Evidence files must be the acting org's own, verified uploads for purpose `evidence` (§10.1 pattern). */
@@ -325,6 +330,7 @@ export class DealFulfilmentService {
    * dispute assigned to Compliance. No status change, no accrual, no finding against the silent party.
    */
   async runNonResponse(now: Date = new Date()): Promise<number> {
+    await this.runReceiptReminders(now);
     const days = await this.settings.getInt('deal_non_response_case_days', now);
     const due = await this.prisma.dealPass.findMany({ where: { status: 'dispatched', confirmationOverdueAt: null,
       dispatchedAt: { lte: new Date(now.getTime() - days * DAY) } }, select: { id: true } });
@@ -342,6 +348,32 @@ export class DealFulfilmentService {
       });
     }
     return due.length;
+  }
+
+  /**
+   * P-03 "Reminders on days 2 and 5" (§3.3, §9.5 S1): the buyer's owners are reminded to record receipt. Each reminder is sent
+   * once per deal (recorded as `deal.receipt_reminder_sent` with the day). A reminder decides nothing and changes nothing.
+   */
+  async runReceiptReminders(now: Date = new Date()): Promise<number> {
+    const due = await this.prisma.dealPass.findMany({ where: { status: 'dispatched', dispatchedAt: { lte: new Date(now.getTime() - REMINDER_DAYS[0] * DAY) } } });
+    let sent = 0;
+    for (const d of due) {
+      const elapsed = (now.getTime() - d.dispatchedAt!.getTime()) / DAY;
+      for (const day of REMINDER_DAYS) {
+        if (elapsed < day) continue;
+        const done = await this.prisma.auditLog.count({ where: { action: 'deal.receipt_reminder_sent', resourceId: d.id, reason: `day ${day}` } });
+        if (done) continue;
+        const owners = await this.prisma.organizationMember.findMany({ where: { orgId: d.buyerOrgId, status: 'active', roleId: OWNER_ROLE_ID },
+          include: { user: { select: { email: true } } } });
+        for (const o of owners) {
+          if (o.user) await this.mail.send({ to: o.user.email, template: 'deal_receipt_reminder', data: { deal_code: d.dealCode, day: String(day) } });
+        }
+        await this.audit.write(this.prisma, { action: 'deal.receipt_reminder_sent', resourceType: 'deal', resourceId: d.id, reason: `day ${day}`,
+          after: { recipients: owners.length }, actorUserId: null });
+        sent++;
+      }
+    }
+    return sent;
   }
 
   /** Daily (P-09): an accepted deal not dispatched after P-09 days raises a flag. The reservation is never released by this. */
