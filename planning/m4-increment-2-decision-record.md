@@ -22,7 +22,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 - §4.3, steps 3–4 (source lines 297–305): acceptance atomically reserves inventory; the seller then dispatches.
 - §11.13 (lines 1295–1315): accepted → dispatched is a seller action; the row requires quantity and evidence but does not explicitly describe partial dispatch or dispatch above reservation.
 - §13.8 (lines 1739–1759): dispatch accepts `qty_kg`; it does not state the relationship to the reservation.
-- §3.3, P-09 (line 203): a reservation-not-dispatched alert is not an automatic release.
+- §3.3, P-09 (line 205): a reservation-not-dispatched alert is not an automatic release.
 
 **Current implementation**
 - `apps/api/src/modules/dealpass/deal-fulfilment.service.ts`, `dispatch()`: dispatch is capped at the accepted reservation; dispatch above it is refused with `DISPATCH_QUANTITY_INVALID`. Any undispatched remainder is released in the same seller-initiated dispatch transaction.
@@ -46,7 +46,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 **Specification references**
 - §4.3, step 2 (line 299): “The buyer or the seller proposes (version 1).”
 - §11.13, create transition (line 1307): names a verified buyer / approved aggregator with `deal:propose`.
-- §13.8 (line 1741): `POST /deals` accepts `offer_id`, quantity, price and terms; there is no counterparty field.
+- §13.8 (line 1742): `POST /deals` accepts `offer_id`, quantity, price and terms; there is no counterparty field.
 
 **Current implementation**
 - `apps/api/src/modules/dealpass/deals.service.ts`, `requireEligibleBuyer()` and `propose()`: only a verified buyer or an approved aggregator can initiate against another organisation's published offer. The offer owner is the seller. The seller negotiates by countering.
@@ -67,7 +67,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 **Question for COSMY:** When a tolerance breach automatically opens a quantity dispute, what should happen to that dispute after both parties confirm the same quantity and the platform posts a `mutual_agreement` determination?
 
 **Specification references**
-- §4.3, step 6 (line 302): outside tolerance, a quantity dispute opens automatically; the parties may then agree by `mutual_agreement`, or an admin may decide through `dispute_resolution`.
+- §4.3, step 6 (line 303): outside tolerance, a quantity dispute opens automatically; the parties may then agree by `mutual_agreement`, or an admin may decide through `dispute_resolution`.
 - §9.4 (lines 736 onward): `mutual_agreement` is a valid determination method; determinations are superseding records and drive commission.
 - §9.7 (lines 804–824): an open or otherwise active deal-affecting dispute blocks completion.
 - §11.18 (lines 1396–1416): defines dispute states and the available transitions. It has no explicit system transition for a system-raised quantity dispute closing when both parties agree.
@@ -96,7 +96,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 **Specification references**
 - §9.1, confirmation rules 1–3 (lines 700–703): binding acceptance needs `deal:accept`; acceptance checks the displayed hash; terms lock only when both parties have `terms_accept` on the same version.
 - §4.3, step 3 (line 300): both owners accept the same version.
-- §11.13 (line 1307): accepted transition requires both owners.
+- §11.13 (line 1309): accepted transition requires both owners.
 - §13.8 (lines 1741–1744): proposal and acceptance are separate endpoints.
 
 **Current implementation**
@@ -120,7 +120,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 **Specification references**
 - §9.1, confirmation rule 4 (line 703): a new material-terms version must be accepted by both parties; the previous accepted version stays in force until both accept.
 - §11.13, Amendments (lines 1328–1332): “Both parties then accept it”; previous accepted version remains in force until both accept.
-- §13.8 (line 1751): endpoint is described as counterparty acceptance, which is narrower wording.
+- §13.8 (line 1753): endpoint is described as counterparty acceptance, which is narrower wording.
 
 **Current implementation**
 - `DealsService.proposeAmendment()` records the amendment proposal; acceptance confirmations are required from both parties before the new version takes effect. The previous accepted version remains in force until then.
@@ -137,7 +137,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 
 ## SPEC-47 — Hash included in a claim waiver
 
-**Question for COSMY:** Which content hash must the owner echo in `POST /deals/{id}/claim-waiver {determination_id, content_hash})?
+**Question for COSMY:** Which content hash must the owner echo in `POST /deals/{id}/claim-waiver {determination_id, content_hash}`?
 
 **Specification references**
 - §9.7, early claim-window waiver (lines 826–834): each owner records a `claim_waiver` for the current determination; the request includes `determination_id` and `content_hash`.
@@ -162,8 +162,8 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 **Question for COSMY:** Approve or reject the recommended B6 rule: provisional commission accrues during a quantity dispute on the lower of dispatched and received quantities, then is adjusted or reversed by the final determination.
 
 **Specification references**
-- §3.1, B6 (line 152): “Yes”, on `min(dispatched, received)`, adjusted or reversed by the final determination; gate G0; status RECOMMENDED.
-- §4.3, step 6 (line 302): provisional determination on the undisputed minimum if B6 is approved.
+- §3.1, B6 (line 149): “Yes”, on `min(dispatched, received)`, adjusted or reversed by the final determination; gate G0; status RECOMMENDED.
+- §4.3, step 6 (line 303): provisional determination on the undisputed minimum if B6 is approved.
 - §9.4 (lines 736 onward): the determination is the only basis for accrual; later determinations use the reversal/re-posting protocol.
 
 **Current implementation**
@@ -177,6 +177,8 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 
 **Proposed default:** Option 1, matching the v3.2 RECOMMENDED value. This is a formal COSMY decision, not an engineering default.
 
+**Test gap at the reviewed PR #2 head:** the B6 = false path has no dedicated test. Add coverage for both true and false settings, including the F-18 and Q-06 cases, whichever policy COSMY selects.
+
 **Work if changed:** If B6 is rejected, retain the setting and test the false branch explicitly. Whichever choice is made, add/retain tests for both values, the provisional basis, and subsequent adjustment/reversal. The implementation must never accrue from a deadline alone.
 
 ---
@@ -186,9 +188,9 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 **Question for COSMY:** Should the day-2 and day-5 receipt reminders be independently versioned settings, or remain fixed as stated in P-03 while only the day-7 case threshold is configurable?
 
 **Specification references**
-- §3.3 opening paragraph (line 191): every operating parameter is described as configurable and stored in `system_settings_versions` with maker-checker.
-- §3.3, P-03 (line 197): reminders on days 2 and 5; case opens day 7; silent party gets 5 more days.
-- §11.13 (line 1315) and §13.8 (line 1747): no automatic adverse decision for non-response; the job may open a case but does not decide merits.
+- §3.3 opening paragraph (line 193): every operating parameter is described as configurable and stored in `system_settings_versions` with maker-checker.
+- §3.3, P-03 (line 199): reminders on days 2 and 5; case opens day 7; silent party gets 5 more days.
+- §11.13 (line 1322) and §3.3, P-03 (line 199): no automatic adverse decision for non-response; the job may open a case but does not decide merits.
 
 **Current implementation**
 - `DealFulfilmentService` defines `REMINDER_DAYS = [2, 5]` as constants (line 20).
@@ -226,7 +228,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 2. **Allow any Independent Reviewer read-only access to all escalated and external-review actions, while keeping approval restricted to eligible approvers.** Reads the queue wording in §13.12 broadly, but is a deliberate exception to §5.8's “only records attached” restriction and exposes more action information to the reviewer population.
 3. **Allow Super Admin global queue access and Independent Reviewer access only after appointment/eligibility.** Preserves least privilege, but requires the UI and notification wording to distinguish the global queue from the reviewer's assigned inbox.
 
-**Proposed default:** Option 3. Super Admin retains the global queue. An Independent Reviewer—including an appointed temporary reviewer—can see an action only after they are explicitly attached as an eligible reviewer; approval/rejection remains subject to §5.4 and all conflict checks. Notify the assigned reviewer once eligibility has been recorded, rather than notifying every reviewer who cannot open the record. This is the narrowest reading that reconciles §5.7, §5.8 and §13.12.
+**Proposed default:** Option 3. Super Admin retains the global queue. An Independent Reviewer—including an appointed temporary reviewer—can see an action only after they are explicitly attached as an eligible reviewer; approval/rejection remains subject to §5.4 and all conflict checks. Notify the assigned reviewer once eligibility has been recorded, rather than notifying every reviewer who cannot open the record. This is a least-privilege proposal, but it narrows §5.7's literal notification wording: §5.7 says Super Admins and the Independent Reviewer are notified after escalation. COSMY must expressly decide whether to approve narrower notifications to assigned/eligible reviewers, or retain broader notifications while keeping access restricted under §5.8. Do not treat Option 3 as fully reconciling all three clauses.
 
 **Work if changed:** Update notification recipient selection and the external-reviewer assignment/refresh path; provide a notification at the moment an appointed reviewer becomes eligible; test eligible and ineligible reviewers, cross-action access, stale eligibility, temporary grants and approval denial when not eligible. Do not grant approval rights merely because a user can read the action.
 
