@@ -18,7 +18,9 @@ const lot = async (id: string) => ctx.owner.inventoryLot.findUniqueOrThrow({ whe
 const ledger = async (dealId: string) => ctx.owner.commissionLedgerEntry.findMany({ where: { dealId }, orderBy: [{ side: 'asc' }, { at: 'asc' }] });
 
 beforeAll(async () => {
-  ctx = await startApp({ RATE_LIMIT_AUTH_PER_MIN: '10000' });
+  // Test-app configuration only (as sweep.test.ts does): this file drives hundreds of requests per minute as the same seller user,
+  // which the per-user limit (300/min) would correctly refuse. The limiter itself is unchanged and is tested in its own file.
+  ctx = await startApp({ RATE_LIMIT_AUTH_PER_MIN: '10000', RATE_LIMIT_USER_PER_MIN: '100000' });
   t = await tradeWorld(ctx, 'm4f');
 }, 600000);
 afterAll(async () => { await ctx.close(); });
@@ -105,20 +107,23 @@ describe('Negotiation and atomic acceptance (§9.1 rules 1–3, §11.13, AD-4, A
   });
 
   it('O-02: two deals accepted at once on the last 500 kg — one succeeds, the other is 409 INSUFFICIENT_QUANTITY; stock never negative', async () => {
-    const { offerId, lotId } = await stockedOffer(ctx, t, '500.000');
-    const d1 = await propose(ctx, t, offerId, '500');
-    const d2 = await propose(ctx, t, offerId, '500');
-    for (const d of [d1, d2]) expect((await accept(ctx, B(t), d.body.deal_id, d.body.version_id, d.body.content_hash)).status).toBe(200);
-    const results = await Promise.all([d1, d2].map((d) => accept(ctx, S(t), d.body.deal_id, d.body.version_id, d.body.content_hash)));
-    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(results.find((r) => r.status === 409)!.body.error.code).toBe('INSUFFICIENT_QUANTITY');
-    const l = await lot(lotId);
-    expect([l.qtyReserved.toFixed(3), l.qtyAvailable.toFixed(3)]).toEqual(['500.000', '0.000']);
-    // The losing deal stays negotiating with no reservation, no obligations and no seller acceptance.
-    const loser = results[0].status === 409 ? d1 : d2;
-    expect((await get(`/deals/${loser.body.deal_id}`)).body.status).toBe('negotiating');
-    expect(await ctx.owner.commissionObligation.count({ where: { dealId: loser.body.deal_id } })).toBe(0);
-    expect(await ctx.owner.dealItem.count({ where: { dealId: loser.body.deal_id } })).toBe(0);
+    // Repeated: a lock-order defect (deal item inserted before the lot lock) deadlocked here once in five Linux CI runs.
+    for (let round = 0; round < 5; round++) {
+      const { offerId, lotId } = await stockedOffer(ctx, t, '500.000');
+      const d1 = await propose(ctx, t, offerId, '500');
+      const d2 = await propose(ctx, t, offerId, '500');
+      for (const d of [d1, d2]) expect((await accept(ctx, B(t), d.body.deal_id, d.body.version_id, d.body.content_hash)).status).toBe(200);
+      const results = await Promise.all([d1, d2].map((d) => accept(ctx, S(t), d.body.deal_id, d.body.version_id, d.body.content_hash)));
+      expect(results.map((r) => r.status).sort(), `round ${round}`).toEqual([200, 409]);
+      expect(results.find((r) => r.status === 409)!.body.error.code).toBe('INSUFFICIENT_QUANTITY');
+      const l = await lot(lotId);
+      expect([l.qtyReserved.toFixed(3), l.qtyAvailable.toFixed(3)]).toEqual(['500.000', '0.000']);
+      // The losing deal stays negotiating with no reservation, no obligations and no seller acceptance.
+      const loser = results[0].status === 409 ? d1 : d2;
+      expect((await get(`/deals/${loser.body.deal_id}`)).body.status).toBe('negotiating');
+      expect(await ctx.owner.commissionObligation.count({ where: { dealId: loser.body.deal_id } })).toBe(0);
+      expect(await ctx.owner.dealItem.count({ where: { dealId: loser.body.deal_id } })).toBe(0);
+    }
   });
 
   it('related-party candidate check (SPEC-37): a shared member blocks POST /deals with 422 RELATED_PARTY and raises a flag', async () => {
@@ -265,6 +270,65 @@ describe('Fulfilment: dispatch, receipt, tolerance, quality, waiver, completion 
     const deal = await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: d.dealId } });
     expect([Boolean(deal.ewayBillMissingAt), deal.ewayBillModeAtDispatch]).toEqual([true, 'alert']);
     expect(await ctx.owner.fraudFlag.count({ where: { ruleCode: 'eway_bill_missing', resourceId: d.dealId } })).toBe(1);
+  });
+
+  it('P-10 require mode (set through maker-checker): no e-way bill above the threshold is 422 and nothing moves; with one it dispatches', async () => {
+    const setMode = async (value: string) => {
+      const p = await http(ctx).post(`${API}/admin/settings`).set(bearer(t.compliance))
+        .send({ key: 'eway_bill_mode', value, reason: `Synthetic test: e-way bill mode ${value} (M4 Increment 2)` });
+      expect(p.status).toBe(202);
+      const a = await http(ctx).post(`${API}/admin/actions/${p.body.id}/approve`).set(bearer(t.sa)).send(await reauth(t.sa));
+      expect(a.status).toBe(200);
+    };
+    await setMode('require');
+    try {
+      const d = await acceptedDeal(ctx, t);
+      const refused = await dispatch(ctx, t, d.dealId, '1000', {});
+      expect([refused.status, refused.body.error.code]).toEqual([422, 'EWAY_BILL_REQUIRED']);
+      expect([(await get(`/deals/${d.dealId}`)).body.status, (await lot(d.lotId)).qtyReserved.toFixed(3)]).toEqual(['accepted', '1000.000']);
+      const ok = await dispatch(ctx, t, d.dealId, '1000', { eway_bill_no: '123456789012' });
+      expect([ok.status, ok.body.eway_bill_missing]).toEqual([200, false]);
+      expect((await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: d.dealId } })).ewayBillModeAtDispatch).toBe('require');
+    } finally {
+      await setMode('alert'); // the run database is shared by later test files
+    }
+  });
+
+  it('a quantity amendment accepted before dispatch moves the reservation; the old item keeps its history', async () => {
+    const d = await acceptedDeal(ctx, t);
+    const am = await post(`/deals/${d.dealId}/amendments`, { qty_kg: '800' });
+    expect(am.status).toBe(201);
+    // Nothing moves until both accept: the accepted version stays in force.
+    expect((await lot(d.lotId)).qtyReserved.toFixed(3)).toBe('1000.000');
+    await post(`/deals/${d.dealId}/amendments/${am.body.version_id}/accept`, { content_hash: am.body.content_hash });
+    const both = await post(`/deals/${d.dealId}/amendments/${am.body.version_id}/accept`, { content_hash: am.body.content_hash }, S(t));
+    expect([both.status, both.body.accepted_version_id]).toEqual([200, am.body.version_id]);
+    const l = await lot(d.lotId);
+    expect([l.qtyReserved.toFixed(3), l.qtyAvailable.toFixed(3)]).toEqual(['800.000', '200.000']);
+    const items = await ctx.owner.dealItem.findMany({ where: { dealId: d.dealId }, orderBy: { createdAt: 'asc' } });
+    expect(items.map((i) => [i.dealVersionId, i.qtyKg.toFixed(3), Boolean(i.reserveMovementId)])).toEqual([[d.versionId, '1000.000', true],
+      [am.body.version_id, '800.000', true]]);
+    // Dispatch now draws on the amended reservation only.
+    expect((await dispatch(ctx, t, d.dealId, '800.001')).body.error.code).toBe('DISPATCH_QUANTITY_INVALID');
+    expect((await dispatch(ctx, t, d.dealId, '800')).status).toBe(200);
+  });
+
+  it('P-03 reminders go to the buyer\'s owners on days 2 and 5, once each, and change nothing', async () => {
+    const job = ctx.app.get(DealFulfilmentService);
+    const d = await acceptedDeal(ctx, t);
+    await dispatch(ctx, t, d.dealId);
+    const day = 86400_000;
+    const count = async () => ctx.owner.auditLog.count({ where: { action: 'deal.receipt_reminder_sent', resourceId: d.dealId } });
+    await job.runReceiptReminders(new Date(Date.now() + 1.5 * day));
+    expect(await count()).toBe(0);
+    await job.runReceiptReminders(new Date(Date.now() + 2.1 * day));
+    await job.runReceiptReminders(new Date(Date.now() + 2.2 * day)); // no duplicate
+    expect(await count()).toBe(1);
+    await job.runReceiptReminders(new Date(Date.now() + 5.1 * day));
+    expect(await count()).toBe(2);
+    expect(ctx.mail.lastTo(t.buyerOwner.email, 'deal_receipt_reminder')?.data.day).toBe('5');
+    const deal = await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: d.dealId } });
+    expect([deal.status, deal.confirmationOverdueAt, deal.disputeHold]).toEqual(['dispatched', null, false]);
   });
 
   it('a partial dispatch releases the undispatched remainder; more than reserved is refused', async () => {

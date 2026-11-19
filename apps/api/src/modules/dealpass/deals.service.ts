@@ -234,8 +234,12 @@ export class DealsService {
       if (!otherAccepted) return { deal_id: deal.id, status: deal.status, waiting_for: partyOf(deal, other), version_id: v.id };
 
       // Both owners accepted the same version and hash: lock terms atomically (§9.1 rule 3).
-      const item = await tx.dealItem.create({ data: { dealId: deal.id, dealVersionId: v.id, lotId: (await tx.marketplaceOffer
-        .findUniqueOrThrow({ where: { id: deal.offerId }, select: { lotId: true } })).lotId, qtyKg: v.qtyKg.toFixed(3) } });
+      // Lock the lot BEFORE inserting the deal item: the item's foreign key takes a KEY SHARE lock on the lot, so two concurrent
+      // acceptances that each inserted first and then asked for FOR UPDATE would deadlock (seen on Linux CI, 40P01 → 500).
+      // Taking FOR UPDATE first serialises them: the second waits, then gets 409 INSUFFICIENT_QUANTITY (O-02).
+      const lotId = (await tx.marketplaceOffer.findUniqueOrThrow({ where: { id: deal.offerId }, select: { lotId: true } })).lotId;
+      await this.lockLot(tx, lotId);
+      const item = await tx.dealItem.create({ data: { dealId: deal.id, dealVersionId: v.id, lotId, qtyKg: v.qtyKg.toFixed(3) } });
       const [mv] = await this.inventory.reserve(tx, [{ lot_id: item.lotId, qty_kg: v.qtyKg.toFixed(3) }], userId, { deal_item_id: item.id }, req);
       await tx.dealItem.update({ where: { id: item.id }, data: { reserveMovementId: mv.movement_id } });
       await this.commission.createObligations(tx, deal, v, req);
@@ -319,6 +323,11 @@ export class DealsService {
       const d = await this.move(tx, deal, 'cancel', {}, req, { after: { requested_by_org_id: deal.cancelRequestedByOrgId, agreed_by_org_id: ctx.orgId } });
       return { deal_id: d.id, status: d.status };
     });
+  }
+
+  private async lockLot(tx: Tx, lotId: string) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM inventory_lots WHERE id = ${lotId}::uuid FOR UPDATE`;
+    if (rows.length === 0) throw Errors.notFound();
   }
 
   /** Releases every still-reserved, undispatched item of the accepted version. */
@@ -405,8 +414,9 @@ export class DealsService {
       let determination = null;
       if (deal.status === 'accepted' && !v.qtyKg.equals(previous.qtyKg)) {
         // Move the reservation to the amended quantity (release the old item, reserve the new one) — never a negative stock.
-        await this.releaseReservations(tx, deal, userId, 'amendment', req);
         const lotId = (await tx.marketplaceOffer.findUniqueOrThrow({ where: { id: deal.offerId }, select: { lotId: true } })).lotId;
+        await this.lockLot(tx, lotId); // before any deal_items insert (see accept)
+        await this.releaseReservations(tx, deal, userId, 'amendment', req);
         const item = await tx.dealItem.create({ data: { dealId: deal.id, dealVersionId: v.id, lotId, qtyKg: v.qtyKg.toFixed(3) } });
         const [mv] = await this.inventory.reserve(tx, [{ lot_id: lotId, qty_kg: v.qtyKg.toFixed(3) }], userId, { deal_item_id: item.id }, req);
         await tx.dealItem.update({ where: { id: item.id }, data: { reserveMovementId: mv.movement_id } });
