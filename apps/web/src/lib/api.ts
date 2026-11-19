@@ -37,13 +37,23 @@ async function raw(path: string, init: RequestInit & { orgId?: string; idempoten
   return fetch(`${API}${path}`, { ...init, headers, credentials: 'include' });
 }
 
+// One refresh at a time. The refresh token rotates on use, so when a page fires several requests that all get 401 (for example
+// right after a full page load, when the in-memory access token is gone), they must share a single refresh: a second, parallel
+// refresh would present the already-rotated token and fail (UAT, M4 Increment 2).
+let inflight: Promise<boolean> | null = null;
+
 export async function refresh(): Promise<boolean> {
-  const csrf = csrfCookie();
-  if (!csrf) return false;
-  const res = await fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrf } });
-  if (!res.ok) return false;
-  setAccessToken((await res.json()).access_token);
-  return true;
+  if (!inflight) {
+    inflight = (async () => {
+      const csrf = csrfCookie();
+      if (!csrf) return false;
+      const res = await fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrf } });
+      if (!res.ok) return false;
+      setAccessToken((await res.json()).access_token);
+      return true;
+    })().finally(() => { inflight = null; });
+  }
+  return inflight;
 }
 
 /** Authenticated download (e.g. CSV exports): same auth and refresh as api(), returns the body as a Blob. */

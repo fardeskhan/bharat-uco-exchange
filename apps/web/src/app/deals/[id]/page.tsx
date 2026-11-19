@@ -20,6 +20,7 @@ interface Determination { id: string; method: string; final_qty_kg: string; pric
 interface Settlement { id: string; reported_amount_paise: string; method: string; status: string; settled_on: string; reported_by_org_id: string;
   payer_org_id: string; notice: string }
 interface Obligation { deal_id: string; side: string; status: string; accrued_paise: string; provisional: boolean }
+interface Confirmation { type: string; version_id: string; side: 'buyer' | 'seller'; at: string }
 interface Contact { organization: { legal_name: string; city: string | null; district: string | null; state: string | null; pincode: string | null };
   contacts: { name: string; email: string; mobile: string | null }[] }
 
@@ -50,6 +51,7 @@ function DealView() {
   const [versions, setVersions] = useState<Version[]>([]);
   const [dets, setDets] = useState<Determination[]>([]);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [confirmations, setConfirmations] = useState<Confirmation[]>([]);
   const [obligation, setObligation] = useState<Obligation | null | 'hidden'>(null);
   const [contact, setContact] = useState<Contact | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,9 +60,10 @@ function DealView() {
 
   const load = useCallback(async () => {
     try {
-      const [d, v, dt, s] = await Promise.all([api<Deal>(`/deals/${id}`, { orgId }), api<Version[]>(`/deals/${id}/versions`, { orgId }),
-        api<{ determinations: Determination[] }>(`/deals/${id}/determinations`, { orgId }), api<{ records: Settlement[] }>(`/deals/${id}/settlements`, { orgId })]);
-      setDeal(d); setVersions(v); setDets(dt.determinations); setSettlements(s.records);
+      const [d, v, dt, s, c] = await Promise.all([api<Deal>(`/deals/${id}`, { orgId }), api<Version[]>(`/deals/${id}/versions`, { orgId }),
+        api<{ determinations: Determination[] }>(`/deals/${id}/determinations`, { orgId }), api<{ records: Settlement[] }>(`/deals/${id}/settlements`, { orgId }),
+        api<Confirmation[]>(`/deals/${id}/confirmations`, { orgId })]);
+      setDeal(d); setVersions(v); setDets(dt.determinations); setSettlements(s.records); setConfirmations(c);
       try {
         const obl = await api<Obligation[]>('/commission/obligations', { orgId });
         setObligation(obl.find((o) => o.deal_id === id) ?? null);
@@ -90,6 +93,10 @@ function DealView() {
   const inForce = versions.find((v) => v.id === deal.accepted_version_id) ?? null;
   const myOrg = deal.my_side === 'buyer' ? deal.buyer_org_id : deal.seller_org_id;
   const det = dets.find((d) => d.id === deal.current_determination_id) ?? null;
+  const acceptType = deal.status === 'negotiating' ? 'terms_accept' : 'amendment_accept';
+  const acceptedBy = (side: 'buyer' | 'seller') => Boolean(current && confirmations.some((c) => c.version_id === current.id && c.type === acceptType && c.side === side));
+  const iAccepted = acceptedBy(deal.my_side);
+  const theyAccepted = acceptedBy(deal.my_side === 'buyer' ? 'seller' : 'buyer');
   const commissionBadge = obligation === 'hidden' ? 'Not visible to your role' : obligation ? `${COMMISSION_LABEL[obligation.status] ?? obligation.status}${
     obligation.status === 'accrued' ? ` · ${rupees(obligation.accrued_paise)}${obligation.provisional ? ' (provisional)' : ''}` : ''}` : 'None yet (created at acceptance)';
 
@@ -104,6 +111,7 @@ function DealView() {
         <span className="chip">Settlement (offline, between parties): {SETTLEMENT_LABEL[deal.settlement_status] ?? deal.settlement_status}</span>
         <span className="chip">COSMY commission, your side: {commissionBadge}</span>
         {deal.dispute_hold && <span className="chip">On hold: a dispute is open</span>}
+        {deal.eway_bill_missing_at && <span className="chip">E-way bill missing at dispatch: flagged for COSMY Compliance (P-10)</span>}
         {deal.status !== 'negotiating' && <span className="chip">Quality: {deal.quality_status}</span>}
       </section>
       <p className="muted text-sm">You are the {deal.my_side}. Settlement happens directly between the parties; COSMY never holds or routes it.</p>
@@ -118,18 +126,20 @@ function DealView() {
           <p className="muted">Estimated COSMY commission, your side: {rupees(deal.my_side === 'buyer' ? current.est_commission.buyer : current.est_commission.seller)}
             {' '}· proposed by {current.proposed_by_org_id === myOrg ? 'you' : 'the other party'} · expires {new Date(current.expires_at).toLocaleString('en-IN')}</p>
           <p className="break-all text-xs">Content hash (what you accept): <code>{current.content_hash}</code></p>
+          {(deal.status === 'negotiating' || deal.amendment_pending) && (
+            <p>Accepted by: {iAccepted ? 'you' : 'not you yet'} · {theyAccepted ? 'the other party' : 'not the other party yet'}. Both owners must accept this same version.</p>)}
           {deal.status === 'negotiating' && (
             <div className="flex flex-wrap gap-2">
-              <button className="btn" disabled={busy} onClick={() => {
+              {!iAccepted && <button className="btn" disabled={busy} onClick={() => {
                 if (window.confirm(`Accept version ${current.version_no}: ${current.qty_kg} kg at ${rupees(current.price_paise_per_kg)}/kg?\n\nHash ${current.content_hash}\n\nThis is binding when both owners accept it.`)) {
                   void act(() => post('/accept', { version_id: current.id, content_hash: current.content_hash }), 'Your acceptance is recorded.');
                 }
-              }}>Accept these terms</button>
+              }}>Accept these terms</button>}
               {current.proposed_by_org_id !== myOrg && <button className="btn" disabled={busy} onClick={() => {
                 const reason = window.prompt('Reason for rejecting (optional, at least 5 characters)') ?? undefined;
                 void act(() => post('/reject', reason && reason.trim().length >= 5 ? { reason } : {}), 'Rejected.');
               }}>Reject</button>}
-              {current.proposed_by_org_id === myOrg && <button className="btn" disabled={busy} onClick={() => void act(() => post('/withdraw'), 'Withdrawn.')}>Withdraw</button>}
+              {current.proposed_by_org_id === myOrg && !theyAccepted && <button className="btn" disabled={busy} onClick={() => void act(() => post('/withdraw'), 'Withdrawn.')}>Withdraw</button>}
             </div>)}
           {deal.status === 'negotiating' && current.proposed_by_org_id !== myOrg && (
             <form className="grid gap-2 sm:grid-cols-3" onSubmit={(e: FormEvent<HTMLFormElement>) => {
@@ -143,11 +153,11 @@ function DealView() {
             </form>)}
           {deal.amendment_pending && (
             <div className="flex flex-wrap gap-2">
-              <button className="btn" disabled={busy} onClick={() => {
+              {!iAccepted && <button className="btn" disabled={busy} onClick={() => {
                 if (window.confirm(`Accept amendment version ${current.version_no}?\n\nHash ${current.content_hash}`)) {
                   void act(() => post(`/amendments/${current.id}/accept`, { content_hash: current.content_hash }), 'Amendment acceptance recorded.');
                 }
-              }}>Accept amendment</button>
+              }}>Accept amendment</button>}
               <button className="btn" disabled={busy} onClick={() => void act(() => post(`/amendments/${current.id}/decline`), 'Amendment declined.')}>Decline</button>
             </div>)}
         </section>)}
