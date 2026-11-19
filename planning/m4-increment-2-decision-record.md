@@ -97,7 +97,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 - §9.1, confirmation rules 1–3 (lines 700–703): binding acceptance needs `deal:accept`; acceptance checks the displayed hash; terms lock only when both parties have `terms_accept` on the same version.
 - §4.3, step 3 (line 300): both owners accept the same version.
 - §11.13 (line 1309): accepted transition requires both owners.
-- §13.8 (lines 1741–1744): proposal and acceptance are separate endpoints.
+- §13.8 (lines 1742–1744): proposal and acceptance are separate endpoints.
 
 **Current implementation**
 - `DealsService.propose()` creates a negotiating deal and version.
@@ -142,7 +142,7 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 **Specification references**
 - §9.7, early claim-window waiver (lines 826–834): each owner records a `claim_waiver` for the current determination; the request includes `determination_id` and `content_hash`.
 - §9.1 (lines 691–703): `deal_versions.content_hash` is the SHA-256 hash of canonical version JSON, and acceptance validates the version/hash the party saw.
-- §13.8 (line 1753): claim-waiver request has the same two fields and rejects stale determinations.
+- §13.8 (line 1754): claim-waiver request has the same two fields and rejects stale determinations.
 
 **Current implementation**
 - The waiver is bound to the current accepted version's content hash and the current determination ID. A later determination makes earlier waivers stale.
@@ -176,8 +176,6 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 2. **Approve B6 = no.** No commission accrues on the provisional minimum; obligations remain pending until a final determination is posted. This delays accrual until the dispute is resolved.
 
 **Proposed default:** Option 1, matching the v3.2 RECOMMENDED value. This is a formal COSMY decision, not an engineering default.
-
-**Test gap at the reviewed PR #2 head:** the B6 = false path has no dedicated test. Add coverage for both true and false settings, including the F-18 and Q-06 cases, whichever policy COSMY selects.
 
 **Work if changed:** If B6 is rejected, retain the setting and test the false branch explicitly. Whichever choice is made, add/retain tests for both values, the provisional basis, and subsequent adjustment/reversal. The implementation must never accrue from a deadline alone.
 
