@@ -38,9 +38,12 @@ Started 18 November 2026. Authorisation: product owner, 18 Nov 2026 (M4 Incremen
 
 | ID | Found by | Defect | Fix | Evidence |
 |---|---|---|---|---|
-| INC2-D1 | First GitHub CI run (Linux), stability run 5 of 5 | Two concurrent acceptances on the same lot deadlocked (40P01 → 500 instead of 409): the deal item's FK took KEY SHARE on the lot before the reservation's FOR UPDATE | Lock the lot FOR UPDATE before inserting the deal item (acceptance and quantity amendment) | O-02 test now repeats the race 5 times; local full suite 262/262; Linux CI re-run pending |
+| INC2-D1 | First GitHub CI run (Linux), stability run 5 of 5 | Two concurrent acceptances on the same lot deadlocked (40P01 → 500 instead of 409): the deal item's FK took KEY SHARE on the lot before the reservation's FOR UPDATE | Lock the lot FOR UPDATE before inserting the deal item (acceptance and quantity amendment) | O-02 test now repeats the race 5 times; local full suite 262/262; Linux CI run 44486730331: success, stability loop 5/5 |
 | INC2-D2 | First GitHub CI run | The workflow file never parsed, so CI had never run in any repository | Quoted step name (`af76e01`) | CI executed on 18 Nov |
-| INC2-D3 | First GitHub CI run | secrets-scan (gitleaks) failed before scanning: missing `pull-requests: read` | Job-level permission added | Linux CI re-run pending |
+| INC2-D3 | First GitHub CI run | secrets-scan (gitleaks) failed before scanning: missing `pull-requests: read` | Job-level permission added | CI run 44486730331: secrets scan success |
+| UAT-D1 | Browser UAT | Parallel token refreshes after a full page load: the second failed and the deal pages showed "Authentication is required." | Single in-flight refresh in the web API client | UAT re-test PASS |
+| UAT-D2 | Browser UAT | Deal page did not show who had accepted the current version | Acceptance status shown; Accept/Withdraw hidden when no longer valid | UAT re-test PASS |
+| UAT-D3 | Browser UAT | Missing e-way bill (alert mode) not shown on the deal page | Chip added | UAT re-test PASS |
 
 ## C. Known limitations of this increment so far
 
