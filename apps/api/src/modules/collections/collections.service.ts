@@ -250,7 +250,8 @@ export class CollectionsService {
   }
 
   private async assertAgent(tx: Tx, aggregatorOrgId: string, agentUserId: string) {
-    const m = await tx.organizationMember.findFirst({ where: { orgId: aggregatorOrgId, userId: agentUserId, status: 'active', removedAt: null, roleId: ROLE_AGENT } });
+    const m = await tx.organizationMember.findFirst({ where: { orgId: aggregatorOrgId, userId: agentUserId, status: 'active', removedAt: null, roleId: ROLE_AGENT,
+      user: { status: 'active' } } }); // SPEC-51 active-agent rule: the agent's own account must be active too
     if (!m) throw Errors.business('AGENT_NOT_ELIGIBLE', 'The agent must be an active collection agent of your organization.');
   }
 

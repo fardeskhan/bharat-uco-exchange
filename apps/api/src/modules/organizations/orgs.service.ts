@@ -184,6 +184,22 @@ export class OrgsService {
       name: m.user?.name ?? null, email: m.user?.email ?? m.invitedEmail, joined_at: m.joinedAt, invite_expires_at: m.inviteExpiresAt }));
   }
 
+  /**
+   * SPEC-51: active collection agents of this org, for the scheduling picker. An agent is active when the membership has
+   * role collection_agent, status 'active' and no removal, is linked to a user (an unaccepted invitation is not), and that
+   * user account's status is 'active' (locked, suspended, closed and unverified accounts are excluded). Scheduling applies
+   * the same rule (collections.service assertAgent). Only user_id and name are returned: no email, no other members.
+   */
+  async listCollectionAgents(ctx: OrgContext) {
+    const rows = await this.prisma.organizationMember.findMany({
+      where: { orgId: ctx.orgId, roleId: ROLE_IDS.collection_agent, status: 'active', removedAt: null,
+        userId: { not: null }, user: { status: 'active' } },
+      include: { user: { select: { id: true, name: true } } },
+      orderBy: { joinedAt: 'asc' },
+    });
+    return rows.map((m) => ({ user_id: m.user!.id, name: m.user!.name }));
+  }
+
   async invite(ctx: OrgContext, inviterId: string, email: string, role: Exclude<keyof typeof ROLE_IDS, 'org_owner'>, req: AppRequest) {
     if (role === 'collection_agent' && ctx.orgType !== 'aggregator') {
       throw Errors.business('ROLE_NOT_ALLOWED', 'Collection agents can only belong to aggregator organizations.');

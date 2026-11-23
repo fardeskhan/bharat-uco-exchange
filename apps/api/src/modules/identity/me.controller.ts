@@ -17,8 +17,14 @@ export class MeController {
       where: { userId: auth.userId, status: 'active', removedAt: null },
       include: { org: true },
     });
-    const roles = await this.prisma.role.findMany({ where: { id: { in: memberships.map((m) => m.roleId) } } });
+    // SPEC-50: permissions come from the live role grants (role_permissions), the same source the policy guard reads,
+    // never a cached or hard-coded mapping. They guide UI visibility only; every endpoint still authorizes on its own.
+    const roles = await this.prisma.role.findMany({
+      where: { id: { in: memberships.map((m) => m.roleId) } },
+      include: { permissions: { include: { permission: true } } },
+    });
     const roleCode = new Map(roles.map((r) => [r.id, r.code]));
+    const rolePerms = new Map(roles.map((r) => [r.id, r.permissions.map((rp) => rp.permission.code).sort()]));
     const staff = await this.prisma.platformStaffRole.findMany({
       where: { userId: auth.userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     });
@@ -37,6 +43,7 @@ export class MeController {
         org_type: m.org.orgType,
         legal_name: m.org.legalName,
         role: roleCode.get(m.roleId),
+        my_permissions: rolePerms.get(m.roleId) ?? [],
         verification_status: m.org.verificationStatus,
         status: m.org.status,
       })),
