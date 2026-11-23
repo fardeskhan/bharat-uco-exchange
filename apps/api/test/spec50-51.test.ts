@@ -87,8 +87,9 @@ describe('SPEC-51: GET /orgs/:id/collection-agents', () => {
     const suspended = await newUser(ctx, 's51susp');
     const removed = await newUser(ctx, 's51rem');
     const locked = await newUser(ctx, 's51lock');
-    const elsewhere = await newUser(ctx, 's51else');
-    const otherOrg = await createOrg(ctx, elsewhere, 'aggregator');
+    const otherOwner = await newUser(ctx, 's51oown');
+    const elsewhere = await newUser(ctx, 's51else'); // an agent of another org (not its owner: one membership per user and org)
+    const otherOrg = await createOrg(ctx, otherOwner, 'aggregator');
     await ctx.owner.organizationMember.createMany({ data: [
       { orgId: w.agg.id, userId: suspended.userId, roleId: ROLE.agent, status: 'active', joinedAt: new Date() },
       { orgId: w.agg.id, userId: removed.userId, roleId: ROLE.agent, status: 'removed', joinedAt: new Date(), removedAt: new Date() },
