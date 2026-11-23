@@ -34,6 +34,48 @@ Started 18 November 2026. Authorisation: product owner, 18 Nov 2026 (M4 Incremen
 | SPEC-48 | B6 had no setting key | New versioned setting `provisional_accrual_on_quantity_dispute` (financial; seeded `true` = the B6 RECOMMENDED value; maker-checker to change) | COSMY (formal approval of B6) |
 | SPEC-49 | P-03 reminders on days 2 and 5: P-03 has a setting for the case day only | Implemented with days 2 and 5 as constants from §3.3 (not a setting); each reminder once per deal, audited, nothing decided | COSMY: whether the reminder days should become versioned settings |
 
+### B2. API decisions approved on 23 November 2026
+
+| ID | Decision | Status | Implementation and evidence |
+|---|---|---|---|
+| SPEC-50 | Permissions per membership in `GET /me` (UI visibility only; `GET /orgs/{id}` keeps them) | **Approved — implemented** | v3.2 §0.5, §13.2; `decision-register.md` §5; `spec50-51.test.ts`, web `access.test.ts` |
+| SPEC-51 | `GET /orgs/{id}/collection-agents` (`collection:manage`; active agents; `user_id` and name only); `/members` stays owner-only; scheduling uses the same active-agent rule | **Approved — implemented** | v3.2 §0.5, §13.3, §13.6; `decision-register.md` §5; `spec50-51.test.ts` |
+
+## E. Frontend review findings (source batches 1–4) and what was done
+
+The web app now has one shared layer: session (`lib/session.tsx`, `/me` loaded once), organization context (`lib/use-org.ts`, `lib/orgs.ts`), permissions (`lib/permissions.ts`), API client (`lib/api.ts`), errors (`lib/errors.ts`), actions (`lib/use-action.ts`), section loading (`lib/use-load.ts`), uploads (`lib/upload.ts`), formatting (`lib/format.ts`) and labels (`lib/labels.ts`). Pages show actions by permission; the API still checks every request. Web unit tests: `apps/web/test` (run in CI).
+
+| ID | Finding | Resolution | Status |
+|---|---|---|---|
+| FE-01 | No shared permission model; pages checked `role` strings | `can(membership, permission)` from `/me` `my_permissions` (SPEC-50) on every participant page | Fixed |
+| FE-02 | Organization selection rules differed per page; marketplace offered unverified orgs and collection agents | One eligibility rule per page in `lib/orgs.ts` (`FEATURES`), shared by the dashboard links and the pages | Fixed |
+| FE-03 | Deal page showed every action regardless of permission | Accept, amendment decisions, cancel, quantity, quality acceptance and waiver need `deal:accept`; counter, reject, withdraw, dispatch, receive, quality dispute and amendments need `deal:propose`; settlement actions need `settlement:report` | Fixed |
+| FE-04 | Collections showed Confirm / Report a problem to org staff, the request form to finance staff, the CSV link to non-owners, management and payout actions to finance staff | Each action gated by its endpoint's permission (`collection:request/confirm/manage/execute`, `settlement:report`, `org:manage` for the CSV); finance staff no longer reach the page | Fixed |
+| FE-05 | Inventory offered to finance staff, who get 403 everywhere | Inventory needs `inventory:manage`; offers section needs `offer:manage` | Fixed |
+| FE-06 | Org page gated on `my_role`; read `?org=` once from `window.location` | Gated on `org:manage`; org context from the URL via `useSearchParams` | Fixed |
+| FE-07 | Org context lost between pages | `?org=` kept on every link (`orgHref`), remembered for the browser tab, invalid or ineligible values replaced | Fixed |
+| FE-08 | Staff could not list agents; free-text agent user ID | Agent picker from `GET /orgs/{id}/collection-agents` (SPEC-51); free-text field removed | Fixed |
+| FE-09 | `/offers` errors silently swallowed; commission errors always read "not visible to your role" | Errors shown per section; commission is requested only with `commission:read` and a load failure reads "Could not be loaded" | Fixed |
+| FE-10 | `Promise.all` blanked whole pages; `load()` didn't handle 401 | Each section loads independently (`useLoad`); an unrecoverable 401 anywhere sends the user to sign in (session layer) | Fixed |
+| FE-11 | Idempotency key was per HTTP call and regenerated on the post-refresh retry | Key fixed per call across the refresh retry; per user action in `useAction` (kept until the action succeeds) | Fixed |
+| FE-12 | Evidence uploaded before the action was validated; an API refusal left unused uploads | All fields and files validated (type, size, count) and the action confirmed before any upload; a resubmitted file reuses its verified upload. **Residual:** an upload followed by an API refusal still leaves one unattached file; the API has no clean-up of unattached files (FE-R1) | Mitigated |
+| FE-13 | Three upload implementations; duplicated `msg`/`rupees`/`toPaise`/`act` helpers | One each in `lib/` | Fixed |
+| FE-14 | Empty amendment could be submitted; prompt reasons shorter than 5 characters silently ignored | Amendment needs a price or quantity; short reasons are reported | Fixed |
+| FE-15 | "Close lot" depended on the `'0.000'` format; live record chosen with `.at(-1)` | `isZeroQty`; live record chosen by `server_received_at` | Fixed |
+| FE-16 | Adjustment help text claimed owner-only large adjustments (unverified) | Verified against `inventory.service.ts` (above the threshold only the owner may request); wording kept, clarified | Verified |
+| FE-17 | Missing confirmations on binding or irreversible actions; `href="#"` CSV anchor | Confirmations added (reject, withdraw, dispatch, receive, decline amendment, cancel agreement, quality acceptance, settlement confirmation, collection confirmation, record correction, agreement, submission, archiving); CSV is a button | Fixed |
+| FE-18 | Header always showed Sign in / Register | Signed-in users see Dashboard and Sign out | Fixed |
+
+**Residual and new items (not fixed here):**
+
+| ID | Item | Owner |
+|---|---|---|
+| FE-R1 | No server-side clean-up of verified but unattached files (uploads whose action was then refused) | API backlog (files module) |
+| FE-R2 | `POST /collections/{id}/cancel` is `@OrgPermission(null)`: the API lets finance staff cancel pickups (only agents are refused). The UI now shows cancel only with `collection:request` (generator) or `collection:manage` (aggregator). Whether the API should require those permissions is a COSMY decision; the API was not changed | COSMY decision |
+| FE-R3 | The COSMY console (`/admin`), login, register, invite and verify-email pages were not part of the reviewed batches and are unchanged apart from sharing the API client | Later review |
+| FE-R4 | The web app has no ESLint configuration (`pnpm -r lint` covers the API only) | Tooling backlog |
+| FE-R5 | No browser end-to-end tests yet (planned with Playwright); the web unit tests cover the shared layer, not page rendering | Test backlog |
+
 ## D. Defects found during Increment 2
 
 | ID | Found by | Defect | Fix | Evidence |
