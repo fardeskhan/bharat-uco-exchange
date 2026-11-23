@@ -18,6 +18,12 @@ Open issues and specification readings: [m4-increment-2-open-issues.md](../m4-in
 | 19 Nov | (UAT push) | Browser UAT of the deal pages ([report](m4-increment-2-uat.md)): 8/8 areas PASS. Fixed during UAT: concurrent token refreshes after a full page load (UAT-D1, high), acceptance status on the deal page (UAT-D2), e-way-missing chip (UAT-D3). Local-only UAT seed and job scripts in `apps/api/uat/` |
 | 19 Nov | `b9b6e86`…`9a0f95e` | **Defect found by the first Linux CI run, fixed:** two concurrent acceptances on the same lot could deadlock (PostgreSQL 40P01 → HTTP 500) because the deal item's foreign key took a KEY SHARE lock on the lot before the reservation asked for FOR UPDATE. The lot is now locked first (acceptance and quantity amendments). The O-02 test repeats the race five times. Also: P-03 receipt reminders (days 2 and 5); tests for e-way `require` mode and for a quantity amendment before dispatch; gitleaks job given `pull-requests: read` |
 
+| 23 Nov | `1f1af65` | SPEC-50 (`my_permissions` per membership in `GET /me`) and SPEC-51 (`GET /orgs/:id/collection-agents`; scheduling uses the same active-agent rule), approved 23 Nov; `spec50-51.test.ts` |
+| 23 Nov | `801b369` | v3.2 §0.5, §13.2, §13.3, §13.6; decision register §5; spec-issues rows SPEC-50/51; open-issues B2 and E (frontend findings FE-01 to FE-18, residual FE-R1 to FE-R5) |
+| 23 Nov | `f81fa86` | Web shared layer (session, org context, permissions, API client, actions, section loading, uploads, formatting, labels); web unit tests in CI |
+| 23 Nov | `16c48e8` | Permission-aware participant pages on the shared layer; agent picker; uploads after validation |
+| 23 Nov | `e3e2099` | Test fixture fix (SPEC-51 exclusion test reused an org owner as that org's agent) |
+
 ## Validation run at the 18 Nov checkpoint (local, Windows 11, Node 22.23.5, PostgreSQL 16 in Docker)
 
 | Check | Result | Evidence |
@@ -42,6 +48,18 @@ Open issues and specification readings: [m4-increment-2-open-issues.md](../m4-in
 | API suite, full | first attempt: 2 failures in `m4-dealflow` caused by the test itself (more than 300 requests/min as one user → 429 from the per-user limit, working as designed); the file now raises that limit in its own test app (as `sweep.test.ts` does for the auth limit). Re-run: **20 files, 262/262 passed** (`inc2-full-run-3.log`, gitignored) |
 | Shared unit tests | 582/582 passed |
 | GitHub CI after the fix (run 44486730331 on `9a0f95e`, 19 Nov) | **Success**: typecheck, lint, shared and API tests, the 5-run Linux stability loop (5/5), build, dependency audit, gitleaks secrets scan |
+
+### 23 Nov: SPEC-50/51 and the frontend architecture
+
+| Check | Result |
+|---|---|
+| API typecheck and lint | passed (local) |
+| Web typecheck and production build | passed (local; 15 routes) |
+| Web unit tests | 31/31 passed (local and in CI) |
+| API integration suite | **not run locally**: Node 22 is not installed on this machine and the test setup refuses other majors. Run in CI only |
+| GitHub CI run 45140405283 on `16c48e8` | **Failed**: 272/273 API tests passed; 1 failure in the new `spec50-51.test.ts` caused by its own fixture (unique `(org_id, user_id)`), fixed in `e3e2099` |
+| GitHub CI run 45141043617 on `e3e2099` | Typecheck, lint, shared + web + API tests, the 5-run Linux stability loop, build and secrets scan **passed**. **Job failed at the dependency audit**: new advisory GHSA-7589-6fvf-x4pw (high) on `effect` ≤3.22.0 via `@prisma/client > prisma > @prisma/config`. Pre-existing dependency path, not changed by this work; fix pending authorisation |
+| Browser check (local API and web, synthetic UAT accounts) | Buyer staff: no accept or cancel controls, commission "Not visible to your role", empty amendment refused without a request, one shared refresh per full reload. Aggregator owner: agent lookup returns `user_id` and name only; inventory sections load; Close lot shown for a zero lot. Collection agent: dashboard shows Collections only; Inventory refused with an explanation; `?org=` kept. Sign-out and a different user's sign-in reset the session |
 
 Single local runs are not stability evidence (M4-STAB-01 and IMPL-30 stay open). The first Linux CI run is the first Linux evidence for IMPL-17; it is one run and it failed for an unrelated, now-fixed defect.
 
