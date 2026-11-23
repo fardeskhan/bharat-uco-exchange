@@ -1,10 +1,33 @@
-// Minimal API client. The access token lives only in memory (never localStorage); the refresh token is an
+// The one API client for the web app. The access token lives only in memory (never localStorage); the refresh token is an
 // HttpOnly cookie the browser can't read (§16.5, TM-T6). Refresh sends the double-submit CSRF token.
+//
+// Every request goes through send(): it adds auth, X-Org-Id and the Idempotency-Key, and on a 401 it refreshes once and
+// retries with the SAME Idempotency-Key, so a retried write can never run twice. If the refresh fails, the registered
+// unauthenticated handler runs (the session layer sends the user to sign in); pages don't handle 401 themselves.
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
 let accessToken: string | null = null;
+
+type Listener = () => void;
+const identityListeners = new Set<Listener>();
+const unauthenticatedListeners = new Set<Listener>();
+
+/** Sets the access token after sign-in, or clears it at sign-out. Either way the signed-in identity may have changed. */
 export function setAccessToken(t: string | null): void {
   accessToken = t;
+  for (const l of identityListeners) l();
+}
+
+/** Called when the signed-in identity changes (sign-in, sign-out). Token refreshes keep the identity and don't fire it. */
+export function onIdentityChange(l: Listener): () => void {
+  identityListeners.add(l);
+  return () => { identityListeners.delete(l); };
+}
+
+/** Called when a request is unauthenticated and the refresh token can't fix it (expired or revoked session). */
+export function onUnauthenticated(l: Listener): () => void {
+  unauthenticatedListeners.add(l);
+  return () => { unauthenticatedListeners.delete(l); };
 }
 
 export class ApiError extends Error {
@@ -19,27 +42,36 @@ function describeDetails(details: unknown): string {
   const d = details as Record<string, unknown>;
   const list = Array.isArray(d.missing) ? d.missing : Array.isArray(d.problems) ? d.problems : Array.isArray(details) ? (details as unknown[]) : null;
   if (!list || list.length === 0) return '';
-  const items = list.map((x) => (typeof x === 'string' ? x : (x as { message?: string; path?: string; code?: string }).message
-    ? `${(x as { path?: string }).path ? `${(x as { path?: string }).path}: ` : ''}${(x as { message?: string }).message}` : JSON.stringify(x)));
+  const items = list.map((x) => {
+    if (typeof x === 'string') return x;
+    const o = x as { message?: string; path?: string };
+    return o.message ? `${o.path ? `${o.path}: ` : ''}${o.message}` : JSON.stringify(x);
+  });
   return ` (${items.join('; ')})`;
 }
 
-function csrfCookie(): string | undefined {
-  return document.cookie.split('; ').find((c) => c.startsWith('ucoex_csrf='))?.split('=')[1];
+/** A fresh Idempotency-Key. Keys are per user action (see useAction), not per HTTP attempt. */
+export function newIdempotencyKey(): string {
+  return crypto.randomUUID();
 }
 
-async function raw(path: string, init: RequestInit & { orgId?: string; idempotent?: boolean } = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  headers.set('Content-Type', 'application/json');
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
-  if (init.orgId) headers.set('X-Org-Id', init.orgId);
-  if (init.idempotent) headers.set('Idempotency-Key', crypto.randomUUID());
-  return fetch(`${API}${path}`, { ...init, headers, credentials: 'include' });
+export interface RequestOptions extends RequestInit {
+  /** Sent as X-Org-Id: the organization the caller acts for (§5.1). */
+  orgId?: string;
+  /** Send an Idempotency-Key. Pass the action's key to keep it stable across retries; `true` makes one for this call. */
+  idempotencyKey?: string | true;
+  /** Older form of `idempotencyKey: true` (still used by the console and onboarding pages). */
+  idempotent?: boolean;
+}
+
+function csrfCookie(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  return document.cookie.split('; ').find((c) => c.startsWith('ucoex_csrf='))?.split('=')[1];
 }
 
 // One refresh at a time. The refresh token rotates on use, so when a page fires several requests that all get 401 (for example
 // right after a full page load, when the in-memory access token is gone), they must share a single refresh: a second, parallel
-// refresh would present the already-rotated token and fail (UAT, M4 Increment 2).
+// refresh would present the already-rotated token and fail (UAT-D1, M4 Increment 2).
 let inflight: Promise<boolean> | null = null;
 
 export async function refresh(): Promise<boolean> {
@@ -49,31 +81,53 @@ export async function refresh(): Promise<boolean> {
       if (!csrf) return false;
       const res = await fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrf } });
       if (!res.ok) return false;
-      setAccessToken((await res.json()).access_token);
+      accessToken = (await res.json()).access_token; // same identity: no identity-change event
       return true;
-    })().finally(() => { inflight = null; });
+    })().catch(() => false).finally(() => { inflight = null; });
   }
   return inflight;
 }
 
-/** Authenticated download (e.g. CSV exports): same auth and refresh as api(), returns the body as a Blob. */
-export async function apiBlob(path: string, init: RequestInit & { orgId?: string } = {}): Promise<Blob> {
-  let res = await raw(path, init);
-  if (res.status === 401 && (await refresh())) res = await raw(path, init);
-  if (!res.ok) {
-    const e = (await res.json().catch(() => null))?.error ?? {};
-    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id, e.details);
+async function send(path: string, init: RequestOptions): Promise<Response> {
+  const { orgId, idempotencyKey, idempotent, ...rest } = init;
+  // Fixed once per call, so the retry after a refresh reuses it (the API replays instead of running the write twice).
+  const key = idempotencyKey === true || (idempotent && !idempotencyKey) ? newIdempotencyKey() : idempotencyKey || undefined;
+  const attempt = () => {
+    const headers = new Headers(rest.headers);
+    if (rest.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    if (orgId) headers.set('X-Org-Id', orgId);
+    if (key) headers.set('Idempotency-Key', key);
+    return fetch(`${API}${path}`, { ...rest, headers, credentials: 'include' });
+  };
+  let res = await attempt();
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    if (await refresh()) res = await attempt();
+    if (res.status === 401) for (const l of unauthenticatedListeners) l();
   }
-  return res.blob();
+  return res;
 }
 
-export async function api<T>(path: string, init: RequestInit & { orgId?: string; idempotent?: boolean } = {}): Promise<T> {
-  let res = await raw(path, init);
-  if (res.status === 401 && !path.startsWith('/auth/') && (await refresh())) res = await raw(path, init);
+function toError(res: Response, body: unknown): ApiError {
+  const e = ((body as { error?: Record<string, unknown> } | null)?.error ?? {}) as { code?: string; message?: string; request_id?: string; details?: unknown };
+  return new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id, e.details);
+}
+
+export async function api<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const res = await send(path, init);
   const body = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) {
-    const e = body?.error ?? {};
-    throw new ApiError(res.status, e.code ?? 'ERROR', e.message ?? 'Something went wrong.', e.request_id, e.details);
-  }
+  if (!res.ok) throw toError(res, body);
   return body as T;
+}
+
+/** JSON body helper for writes: api(path, { method: 'POST', ...json(body) }). */
+export function json(body: unknown): { body: string } {
+  return { body: JSON.stringify(body ?? {}) };
+}
+
+/** Authenticated download (e.g. CSV exports): same auth and refresh as api(), returns the body as a Blob. */
+export async function apiBlob(path: string, init: RequestOptions = {}): Promise<Blob> {
+  const res = await send(path, init);
+  if (!res.ok) throw toError(res, await res.json().catch(() => null));
+  return res.blob();
 }

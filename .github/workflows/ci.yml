@@ -64,6 +64,7 @@ jobs:
       - name: Unit and integration tests (real PostgreSQL 16)
         run: |
           pnpm --filter @ucoex/shared test
+          pnpm --filter @ucoex/web test
           pnpm --filter @ucoex/api test
       - name: API suite stability on Linux (IMPL-17 evidence; any native abort fails the job)
         run: |
