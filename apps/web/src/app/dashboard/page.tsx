@@ -1,6 +1,7 @@
 'use client';
-import { ReactNode, Suspense, useCallback, useMemo, useState } from 'react';
+import { ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { ACTIVE_ORDER, dealSteps, DealLite, greeting, isToday, pendingActions, timeLeft, tonnes } from '@/lib/dashboard';
 import { formatDate, formatRupees, roleLabel } from '@/lib/format';
@@ -390,13 +391,17 @@ function NotYetVerified({ org }: { org: Membership }) {
         <IconTile icon="shield" tone="amber" />
         <div className="flex-1"><p className="font-semibold">Verification is not complete</p>
           <p className="text-sm muted">Trading, inventory and collections open once COSMY has verified this organization.</p></div>
-        <Link className="btn" href={orgHref('/org', org.org_id)}>Continue verification <Icon name="arrowRight" size={16} /></Link>
+        <Link className="btn" href={can(org, 'org:manage') ? `/onboarding?org=${org.org_id}` : orgHref('/org', org.org_id)}>
+          {can(org, 'org:manage') ? 'Continue verification' : 'View organization'} <Icon name="arrowRight" size={16} /></Link>
       </section>
     </div>
   );
 }
 
 function Welcome({ name }: { name: string }) {
+  const router = useRouter();
+  // A signed-in user without an organization continues straight into business onboarding (reference screens 03–06).
+  useEffect(() => { router.replace('/onboarding'); }, [router]);
   return (
     <div>
       <Header title={`Welcome${name ? `, ${name}` : ''} 👋`} subtitle="Register your business to start trading used cooking oil on COSMY." />
@@ -404,7 +409,7 @@ function Welcome({ name }: { name: string }) {
         <IconTile icon="building" tone="green" />
         <div className="flex-1"><p className="font-semibold">No organization yet</p>
           <p className="text-sm muted">Create your organization as an aggregator, a buyer or a generator, then upload your KYC documents for COSMY verification.</p></div>
-        <Link className="btn" href="/settings?tab=business">Register your business <Icon name="arrowRight" size={16} /></Link>
+        <Link className="btn" href="/onboarding">Register your business <Icon name="arrowRight" size={16} /></Link>
       </section>
     </div>
   );

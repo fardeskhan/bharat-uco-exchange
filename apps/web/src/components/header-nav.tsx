@@ -2,9 +2,9 @@
 import { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePeekSession } from '@/lib/session';
-import { CosmyLogo } from './icons';
+import { Icon } from './icons';
 
-/** Header links for public pages: signed-in users see the dashboard; visitors see sign in and get started. */
+/** Header links for public pages: signed-in users see the dashboard; visitors see Login and Get Started. */
 export function HeaderNav({ dark = false }: { dark?: boolean }) {
   const s = usePeekSession();
   const color = dark ? '#fff' : 'var(--text)';
@@ -21,17 +21,14 @@ export function HeaderNav({ dark = false }: { dark?: boolean }) {
     </nav>);
 }
 
-/** Centered layout for sign-in, registration, verification and invitation pages (each page renders its own card). */
+/** Centered layout for sign-in, registration, onboarding, verification and invitation pages (each page renders its own card). */
 export function AuthFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col" style={{ background: 'var(--bg)' }}>
-      <header className="flex items-center justify-between px-4 py-4 md:px-10">
-        <Link href="/" aria-label="COSMY home"><CosmyLogo /></Link>
-        <HeaderNav />
-      </header>
-      <main className="flex flex-1 items-start justify-center px-4 pb-10 pt-4 md:items-center">
-        <div className="auth-frame w-full max-w-[560px] [&>*]:mx-auto">{children}</div>
-      </main>
+    <div className="flex min-h-screen flex-col" style={{ background: 'linear-gradient(180deg,#f4f6f8 0%,#eef3ef 100%)' }}>
+      <div className="px-4 pt-4 md:px-8">
+        <Link href="/" className="inline-flex items-center gap-1 text-sm font-medium muted hover:text-[color:var(--text)]"><Icon name="chevronLeft" size={16} />Back to home</Link>
+      </div>
+      <main className="flex flex-1 items-start justify-center px-4 py-6 md:items-center">{children}</main>
       <footer className="px-4 pb-6 text-center text-xs muted">Pilot environment. Synthetic data only until COSMY signs gate G1.</footer>
     </div>
   );

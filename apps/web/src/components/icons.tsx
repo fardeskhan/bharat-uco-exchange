@@ -79,7 +79,7 @@ export function CosmyLogo({ dark = false }: { dark?: boolean }) {
       <CosmyMark />
       <span className="leading-none">
         <span className="block text-[19px] font-extrabold tracking-wide" style={{ color: dark ? '#fff' : 'var(--text)' }}>COSMY</span>
-        <span className="block text-[10.5px] font-semibold tracking-[0.12em]" style={{ color: dark ? '#c9d4de' : 'var(--muted)' }}>UCO EXCHANGE</span>
+        <span className="block whitespace-nowrap text-[10.5px] font-semibold tracking-[0.12em]" style={{ color: dark ? '#c9d4de' : 'var(--muted)' }}>UCO EXCHANGE</span>
       </span>
     </span>
   );
