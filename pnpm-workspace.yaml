@@ -20,3 +20,5 @@ overrides:
   deepmerge-ts: '^8.0.0'
   # Dev-only (eslint-plugin-boundaries → @boundaries/elements), same major: M2 audit.
   handlebars: '^4.7.10'
+  # GHSA-7589-6fvf-x4pw (high, ReDoS) via @prisma/client > prisma > @prisma/config > effect; same major (23 Nov 2026 audit).
+  effect: '^3.22.1'
