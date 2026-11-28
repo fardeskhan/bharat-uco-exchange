@@ -162,9 +162,57 @@ export class OffersService {
   }
 
   async listOwn(ctx: OrgContext, status?: string) {
-    const rows = await this.prisma.marketplaceOffer.findMany({ where: { sellerOrgId: ctx.orgId, ...(status ? { status } : {}) }, include: { lot: true },
+    const rows = await this.prisma.marketplaceOffer.findMany({ where: { sellerOrgId: ctx.orgId, ...(status ? { status } : {}) },
+      include: { lot: true, _count: { select: { deals: { where: { status: 'negotiating' } } } } },
       orderBy: { createdAt: 'desc' }, take: 500 });
-    return rows.map((o) => this.view(o));
+    // UX-B2: proposals still under negotiation against each of the seller's own offers (the "Bids" column of the design).
+    return rows.map((o) => ({ ...this.view(o), open_proposals: o._count.deals }));
+  }
+
+  /**
+   * UX-B1: indicative prices from offers published on COSMY — not verified market rates (design gap G-06). A bucket is
+   * returned only when at least K_SELLERS distinct sellers contributed, so no single seller's price can be read off it.
+   * Same audience as browsing (verified, active, not a generator, not a collection agent).
+   */
+  async indicativePrices(ctx: OrgContext, days: number) {
+    if (ctx.verificationStatus !== 'verified' || ctx.orgStatus === 'suspended' || ctx.orgStatus === 'closed') {
+      throw Errors.business('ORG_NOT_VERIFIED', 'Price information needs a verified organization.');
+    }
+    if (ctx.orgType === 'generator') throw Errors.business('ORG_TYPE_MISMATCH', 'Price information is for buyers and aggregators.');
+    if (ctx.roleCode === 'collection_agent') throw Errors.forbidden();
+    const K = K_SELLERS;
+    const daily = await this.prisma.$queryRaw<{ day: Date; avg: bigint; offers: number; sellers: number }[]>`
+      SELECT (o.published_at AT TIME ZONE 'Asia/Kolkata')::date AS day, ROUND(AVG(o.indicative_price_paise_per_kg))::bigint AS avg,
+             COUNT(*)::int AS offers, COUNT(DISTINCT o.seller_org_id)::int AS sellers
+      FROM marketplace_offers o
+      WHERE o.published_at IS NOT NULL AND o.published_at >= now() - make_interval(days => ${days}::int)
+      GROUP BY 1 HAVING COUNT(DISTINCT o.seller_org_id) >= ${K} ORDER BY 1`;
+    // Current window vs the window before it, per seller state and for all states together (all_states = 1).
+    const windows = await this.prisma.$queryRaw<{ state: string | null; period: string; avg: bigint; sellers: number; all_states: number }[]>`
+      SELECT x.state, x.period, ROUND(AVG(x.price))::bigint AS avg, COUNT(DISTINCT x.seller)::int AS sellers,
+             GROUPING(x.state)::int AS all_states
+      FROM (SELECT s.state, o.seller_org_id AS seller, o.indicative_price_paise_per_kg AS price,
+                   CASE WHEN o.published_at >= now() - make_interval(days => ${days}::int) THEN 'current' ELSE 'previous' END AS period
+            FROM marketplace_offers o JOIN organizations s ON s.id = o.seller_org_id
+            WHERE o.published_at IS NOT NULL AND o.published_at >= now() - make_interval(days => ${days * 2}::int)) x
+      GROUP BY GROUPING SETS ((x.state, x.period), (x.period))
+      HAVING COUNT(DISTINCT x.seller) >= ${K}`;
+    const overall = (period: string) => windows.find((w) => w.all_states === 1 && w.period === period);
+    const pick = (state: string, period: string) => windows.find((w) => w.all_states === 0 && w.state === state && w.period === period);
+    const change = (cur?: { avg: bigint }, prev?: { avg: bigint }) =>
+      cur && prev && prev.avg > 0n ? Number(((cur.avg - prev.avg) * 10000n) / prev.avg) / 100 : null;
+    const overallCur = overall('current');
+    const states = [...new Set(windows.filter((w) => w.all_states === 0 && w.state).map((w) => w.state as string))];
+    return {
+      basis: 'indicative_offer_prices',
+      min_sellers_per_bucket: K,
+      days,
+      series: daily.map((d) => ({ date: d.day.toISOString().slice(0, 10), avg_paise_per_kg: d.avg.toString(), offers: d.offers })),
+      overall: overallCur ? { avg_paise_per_kg: overallCur.avg.toString(), change_pct: change(overallCur, overall('previous')) } : null,
+      by_state: states.map((st) => ({ state: st, cur: pick(st, 'current'), prev: pick(st, 'previous') }))
+        .filter((x) => x.cur).map((x) => ({ state: x.state, avg_paise_per_kg: x.cur!.avg.toString(), change_pct: change(x.cur, x.prev) }))
+        .sort((a, b) => Number(BigInt(b.avg_paise_per_kg) - BigInt(a.avg_paise_per_kg))),
+    };
   }
 
   async getOwn(ctx: OrgContext, id: string) {
@@ -206,6 +254,9 @@ export class OffersService {
 }
 
 const zKg = z.string().regex(/^\d{1,11}(\.\d{1,3})?$/);
+/** UX-B1: minimum distinct sellers behind any published price bucket. */
+export const K_SELLERS = 3;
+const PRICE_WINDOWS = new Set([7, 30, 90, 365]);
 const zPaise = z.string().regex(/^[1-9]\d{0,14}$/);
 const Fields = { qty_offered: zKg, min_order_kg: zKg.optional(), indicative_price_paise_per_kg: zPaise,
   quality: z.record(z.string(), z.unknown()).optional(), delivery_terms: z.string().trim().max(500).optional(),
@@ -269,5 +320,13 @@ export class MarketplaceController {
   browse(@Org() org: OrgContext, @Query('district') district?: string, @Query('min_qty_kg') minQty?: string) {
     if (minQty && !zKg.safeParse(minQty).success) throw Errors.validation();
     return this.svc.browse(org, { district: district?.slice(0, 80), min_qty_kg: minQty });
+  }
+
+  // UX-B1: indicative prices from COSMY offers (aggregated, k-thresholded). days ∈ 7, 30, 90, 365.
+  @Get('indicative-prices') @OrgPermission(null)
+  prices(@Org() org: OrgContext, @Query('days') days?: string) {
+    const d = Number(days ?? '30');
+    if (!PRICE_WINDOWS.has(d)) throw Errors.validation();
+    return this.svc.indicativePrices(org, d);
   }
 }
