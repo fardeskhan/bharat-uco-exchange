@@ -5,6 +5,7 @@
 **Reviewed implementation baseline:** PR #2, `feat/m4-increment-2`, commit `3ea5e59f17965f71b16405ad2e51fbfb8f5fb932`  
 **Specification:** `docs/spec/cosmy-master-plan-v3.2.md`  
 **Status:** For COSMY decision. No decision is implied by the current implementation or by the proposed defaults below.
+**Decided:** All nine items approved with their proposed defaults by the product owner on behalf of COSMY (23 Nov 2026, confirmed for these items on 28 Nov 2026). See the decision log at the end; SPEC-44 and SVC-08 need code changes (DEC-IMPL-1, DEC-IMPL-2).
 
 > The identifiers SPEC-42 to SPEC-49 and SVC-08 are project issue-register identifiers. They are not clause numbers in v3.2. The clause and source-line references below point to the canonical v3.2 text and the code at the reviewed PR #2 head.
 
@@ -236,15 +237,15 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 
 | ID | Decision | COSMY response | Decision owner | Date | Rationale / conditions |
 |---|---|---|---|---|---|
-| SPEC-42 | Dispatch versus reserved quantity | **Awaiting** |  |  |  |
-| SPEC-43 | Buyer-only or either-party initiation | **Awaiting** |  |  |  |
-| SPEC-44 | Closure of system-opened quantity dispute after mutual agreement | **Awaiting** |  |  |  |
-| SPEC-45 | Explicit acceptance by proposer | **Awaiting** |  |  |  |
-| SPEC-46 | Both-party amendment acceptance | **Awaiting** |  |  |  |
-| SPEC-47 | Hash used in claim waiver | **Awaiting** |  |  |  |
-| SPEC-48 | B6 provisional accrual | **Awaiting** |  |  |  |
-| SPEC-49 | Configurability of P-03 reminder days | **Awaiting** |  |  |  |
-| SVC-08 | Independent Reviewer visibility / notifications | **Awaiting** |  |  |  |
+| SPEC-42 | Dispatch versus reserved quantity | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Approval of "all pending COSMY decisions" (23 Nov), confirmed for SPEC-42–49 and SVC-08 on 28 Nov. Already implemented; no change |
+| SPEC-43 | Buyer-only or either-party initiation | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Buyer-initiated proposals for the pilot; recorded as a narrower reading of §4.3 step 2. Already implemented |
+| SPEC-44 | Closure of system-opened quantity dispute after mutual agreement | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Close only the system-opened quantity dispute, only after both parties confirm the same figure and the `mutual_agreement` determination is posted; distinct disposition and audit event; other disputes and holds unchanged. **Requires implementation** (tracked as DEC-IMPL-1) |
+| SPEC-45 | Explicit acceptance by proposer | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Already implemented |
+| SPEC-46 | Both-party amendment acceptance | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Already implemented |
+| SPEC-47 | Hash used in claim waiver | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Already implemented |
+| SPEC-48 | B6 provisional accrual | **Approved — proposed default (option 1, B6 = yes)** | Product owner for COSMY | 23–28 Nov 2026 | Setting seeded `true` stays; both branches stay tested. Already implemented |
+| SPEC-49 | Configurability of P-03 reminder days | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Days 2 and 5 fixed, day 7 versioned: recorded as a P-03-specific exception to the general §3.3 configurability rule. Already implemented |
+| SVC-08 | Independent Reviewer visibility / notifications | **Approved — proposed default (option 3)** | Product owner for COSMY | 23–28 Nov 2026 | Super Admin keeps the global queue; an Independent Reviewer sees an action only once attached as eligible. The approval of the proposed default is read as approving the **narrower notification** it describes (notify assigned/eligible reviewers when eligibility is recorded, not every reviewer). **Requires implementation** (tracked as DEC-IMPL-2) |
 
 ## Governance and implementation notes
 

@@ -8,7 +8,7 @@ Started 18 November 2026. Authorisation: product owner, 18 Nov 2026 (M4 Incremen
 |---|---|---|---|---|
 | SVC-09 | Open — confirmed deviation from §13.12 line 1789 | Reject now requires password + TOTP like approve (controller schema, service `reauth.verify`, web inbox form) | **Implemented; awaiting review** | `maker-checker.test.ts` "SVC-09 …" (no step-up 400, wrong password 401 audited, record unchanged, then success); `m4-dealflow.test.ts` SVC-09 regression |
 | SVC-12 | Closed (not a defect); add the missing Super Admin negative test | Test added: a Super Admin proposing a rule gets 403 and nothing is created | **Test added** | `m4-commission.test.ts` (SVC-12 follow-up) |
-| SVC-08 | Open — specification clarification (notification vs visibility) | No code change. The §5.8 visibility restriction is preserved. Formal decision needed on who is notified | **Open — COSMY decision** | — |
+| SVC-08 | Open — specification clarification (notification vs visibility) | No code change yet. The §5.8 visibility restriction is preserved. **Decided 23–28 Nov 2026:** option 3 (least privilege; notify eligible reviewers) | **Approved — to implement (DEC-IMPL-2)** | `m4-increment-2-decision-record.md` |
 | HASH-01 | Open | `canonicalJson` refuses keys that collide after NFC and sorts keys by their NFC form | **Implemented; awaiting review** | `dealpass-hash.test.ts` (collision at top level, nested, in a version; NFC-order sort) |
 | DB3-01, DB3-05 | Open | `deal_items` guard: version of the same deal, lot of the deal's seller, identity/qty frozen, movement links write-once and must be the item's own reserve/dispatch movement | **Implemented; awaiting review** | migration `20261118100000_m4_inc2_integrity`; `m4-integrity.test.ts` |
 | DB3-02 | Open | `deal_confirmations` insert guard: version and determination of the same deal; org must be buyer or seller | **Implemented; awaiting review** | same |
@@ -23,7 +23,9 @@ Started 18 November 2026. Authorisation: product owner, 18 Nov 2026 (M4 Incremen
 
 ## B. New specification readings recorded in Increment 2 (no silent policy)
 
-| ID | Gap | Reading implemented | Who decides |
+**All eight readings below were approved with their proposed defaults (23 Nov 2026, confirmed 28 Nov 2026; `decision-register.md` §6).** SPEC-44 needs a code change (DEC-IMPL-1); the others confirm what is built.
+
+| ID | Gap | Reading implemented | Who decides (before approval) |
 |---|---|---|---|
 | SPEC-42 | §11.13 dispatch: may the seller dispatch more or less than the reserved (accepted) quantity? | Dispatch is from the reservation: more than reserved is refused (`422 DISPATCH_QUANTITY_INVALID`); the undispatched remainder is released at dispatch | COSMY |
 | SPEC-43 | §13.8 `POST /deals` has no counterparty field, so only the buyer can open a deal against an offer, although §4.3 says "the buyer or the seller proposes" | Buyer-initiated proposals only; the seller negotiates by countering | COSMY |

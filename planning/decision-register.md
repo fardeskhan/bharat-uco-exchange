@@ -73,9 +73,25 @@ All values are as in v3.2 §3.3, stored as versioned settings. P-06 and P-07 are
 
 ## 5. API decisions approved during M4 Increment 2
 
-Approved by the product owner on behalf of COSMY, 23 November 2026 (M4 Increment 2 development authorisation: "All pending COSMY architecture and API decisions are now formally approved", listing SPEC-50 and SPEC-51). Recorded in v3.2 §0.5, §13.2, §13.3 and §13.6. These are API-contract decisions; they change no business, financial or legal rule. The specification readings SPEC-42 to SPEC-49 and SVC-08 in `planning/m4-increment-2-decision-record.md` are separate and keep their own status there.
+Approved by the product owner on behalf of COSMY, 23 November 2026 (M4 Increment 2 development authorisation: "All pending COSMY architecture and API decisions are now formally approved", listing SPEC-50 and SPEC-51). Recorded in v3.2 §0.5, §13.2, §13.3 and §13.6. These are API-contract decisions; they change no business, financial or legal rule. The specification readings SPEC-42 to SPEC-49 and SVC-08 are listed in §6.
 
 | ID | Decision | Implementation | Tests | Status |
 |---|---|---|---|---|
 | SPEC-50 | `GET /me` returns `my_permissions` per membership, from the live role grants. `GET /orgs/{id}` keeps `my_role` and `my_permissions`. UI visibility only: the API remains the authorization boundary | `me.controller.ts`; web `lib/permissions.ts`, `lib/orgs.ts`, every participant page | `apps/api/test/spec50-51.test.ts` (grants equal `role_permissions` for all four roles; per-org lists; removal); `apps/web/test/access.test.ts` | **Approved** (23 Nov 2026) |
 | SPEC-51 | `GET /orgs/{id}/collection-agents`, `collection:manage`, active agents only, `user_id` and name only; `/members` stays owner-only. Active agent: role `collection_agent`, membership `active` and not removed, linked to a user whose account is `active`. Scheduling and reassignment use the same rule | `orgs.controller.ts`, `orgs.service.ts` `listCollectionAgents`; `collections.service.ts` `assertAgent` (adds the account-status condition); web Collections agent picker (no free-text user ID) | `spec50-51.test.ts` (owner/staff 200, finance/agent 403, cross-org 404, 401, exclusions, suspended agent `AGENT_NOT_ELIGIBLE`, `/members` 403 for non-owners) | **Approved** (23 Nov 2026) |
+
+## 6. M4 Increment 2 specification readings (SPEC-42 to SPEC-49, SVC-08)
+
+Approved with the proposed default of each item by the product owner on behalf of COSMY: "all pending COSMY architecture and API decisions" (23 Nov 2026), confirmed on 28 Nov 2026 as including these nine. Full options and references: `planning/m4-increment-2-decision-record.md`.
+
+| ID | Approved position | Code |
+|---|---|---|
+| SPEC-42 | Dispatch capped at the reservation; the undispatched remainder is released in the seller's dispatch action (never by a job) | Implemented |
+| SPEC-43 | Buyer-initiated proposals against published offers (pilot); narrower reading of §4.3 step 2 | Implemented |
+| SPEC-44 | A system-opened quantity dispute closes by recorded bilateral agreement once the `mutual_agreement` determination is posted; distinct disposition and audit; other disputes and holds unchanged | **To implement (DEC-IMPL-1)** |
+| SPEC-45 | Proposer and counterparty each explicitly accept the same version and hash | Implemented |
+| SPEC-46 | Both parties accept an amendment | Implemented |
+| SPEC-47 | Claim waiver echoes the content hash of the accepted version in force | Implemented |
+| SPEC-48 | B6 = yes (`provisional_accrual_on_quantity_dispute` = true) | Implemented |
+| SPEC-49 | P-03 reminders fixed on days 2 and 5; case day versioned (P-03 exception to §3.3) | Implemented |
+| SVC-08 | Least privilege: Super Admin global queue; Independent Reviewers see actions only once eligible; escalation notifications to eligible reviewers | **To implement (DEC-IMPL-2)** |
