@@ -22,6 +22,26 @@ export function orgHref(path: string, orgId: string | null | undefined): string 
   return orgId ? `${path}${path.includes('?') ? '&' : '?'}org=${encodeURIComponent(orgId)}` : path;
 }
 
+/**
+ * The organization the whole app is acting for (shell header and sidebar): the URL's ?org= if it is one of the user's
+ * memberships, else the remembered one, else the first. Switching keeps the current page and updates ?org=.
+ */
+export function useActiveOrg() {
+  const session = useSession();
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const all = session.me?.organizations ?? [];
+  const org = pickOrg(all, params.get('org'), remembered());
+  const select = useCallback((id: string) => {
+    const p = new URLSearchParams(params.toString());
+    p.set('org', id);
+    remember(id);
+    router.push(`${pathname}?${p}`);
+  }, [params, pathname, router]);
+  return { session, orgs: all, org, select };
+}
+
 export function useOrgSelection(feature: Feature) {
   const session = useSession();
   const params = useSearchParams();

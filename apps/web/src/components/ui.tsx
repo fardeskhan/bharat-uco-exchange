@@ -47,8 +47,8 @@ export function OrgGate({ loading, error, org, empty, children }:
 
 export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-xl font-bold">{title}</h1>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <h1 className="text-[26px] font-bold leading-tight">{title}</h1>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   );
