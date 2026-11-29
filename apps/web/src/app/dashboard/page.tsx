@@ -36,6 +36,8 @@ function DashboardInner() {
   if (!session.loaded) return <p className="muted">Loading…</p>;
   if (session.error) return <p className="card error" role="alert">{session.error}</p>;
   if (!org) return <Welcome name={session.me?.name ?? ''} staff={(session.me?.platform_roles.length ?? 0) > 0} />;
+  // Finance staff (commission:read, no trading or inventory permission) get a finance home, never empty trading tiles (UAT, 29 Nov).
+  if (!can(org, 'deal:propose') && !can(org, 'inventory:manage') && can(org, 'commission:read')) return <FinanceHome org={org} />;
   if (org.org_type === 'aggregator' && org.role !== 'collection_agent' && org.verification_status === 'verified') return <TradingDashboard org={org} kind="aggregator" />;
   if (org.org_type === 'buyer' && org.verification_status === 'verified') return <TradingDashboard org={org} kind="buyer" />;
   if (FEATURES.collections(org)) return <CollectionsHome org={org} />;
@@ -377,6 +379,43 @@ function CollectionsHome({ org }: { org: Membership }) {
               <tr key={c.id}><td className="font-semibold">{c.site?.name ?? 'Site'}</td><td>{c.preferred_date.slice(0, 10)}{c.window ? ` ${c.window}` : ''}</td>
                 <td>{c.est_qty_kg ? `${c.est_qty_kg} kg` : '—'}</td>
                 <td><span className="badge">{label(COLLECTION_STATUS, c.status)}</span>{c.confirmation_overdue && <span className="badge badge-red ml-1">Overdue</span>}</td></tr>))}
+          </tbody></table></div>
+      </section>
+    </div>
+  );
+}
+
+interface Obligation { id: string; deal_id: string; deal_code: string | null; side: string; status: string; accrued_paise: string; balance_paise: string;
+  dispute_hold: boolean; provisional: boolean }
+
+/** Finance staff home: the organization's COSMY commission obligations (§13.11, commission:read). */
+function FinanceHome({ org }: { org: Membership }) {
+  const orgId = org.org_id;
+  const rows = useLoad(useCallback(() => api<Obligation[]>('/commission/obligations', { orgId }), [orgId]));
+  const list = rows.data ?? [];
+  const sum = (xs: string[]) => xs.reduce((a, x) => a + BigInt(x), 0n);
+  const now = new Date();
+  return (
+    <div>
+      <Header title={`${greeting(now)}, ${firstWord(org.legal_name)} 👋`} subtitle="COSMY commission for your organization.">
+        <Link className="btn h-10 px-5" href={orgHref('/billing', orgId)}><Icon name="rupee" size={18} />Commission &amp; Billing</Link>
+      </Header>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard icon="rupee" tone="green" label="Accrued commission" loading={rows.loading && !rows.data} value={rows.error ? '—' : formatRupees(sum(list.map((o) => o.accrued_paise)))} sub="your side, excl. GST" />
+        <KpiCard icon="orders" tone="blue" label="Outstanding balance" loading={rows.loading && !rows.data} value={rows.error ? '—' : formatRupees(sum(list.map((o) => o.balance_paise)))} sub="invoicing starts with M5" />
+        <KpiCard icon="clock" tone="amber" label="Provisional" loading={rows.loading && !rows.data} value={list.filter((o) => o.provisional).length} sub="accrued on an undisputed minimum" />
+        <KpiCard icon="shield" tone="red" label="On dispute hold" loading={rows.loading && !rows.data} value={list.filter((o) => o.dispute_hold).length} />
+      </div>
+      <section className="card card-flush mt-6">
+        <div className="flex items-center justify-between p-4"><h2 className="panel-title">Recent obligations</h2>
+          <Link className="btn btn-secondary btn-sm" href={orgHref('/billing', orgId)}>View all</Link></div>
+        <div className="overflow-x-auto"><table className="table">
+          <thead><tr><th>DealPass</th><th>Side</th><th>Accrued</th><th>Balance</th><th>Status</th></tr></thead>
+          <tbody>
+            <TableState loading={rows.loading} error={rows.error} empty={list.length === 0} cols={5} />
+            {list.slice(0, 8).map((o) => (
+              <tr key={o.id}><td className="font-semibold">{o.deal_code ?? '—'}</td><td className="capitalize">{o.side}</td><td>{formatRupees(o.accrued_paise)}</td>
+                <td>{formatRupees(o.balance_paise)}</td><td><span className="badge">{o.status}</span>{o.dispute_hold && <span className="badge badge-red ml-1">hold</span>}</td></tr>))}
           </tbody></table></div>
       </section>
     </div>

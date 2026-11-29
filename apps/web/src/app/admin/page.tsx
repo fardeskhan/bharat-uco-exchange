@@ -279,7 +279,7 @@ export default function Admin() {
 
       {tab === 'lots' && (
         <section className="card"><h2 className="font-semibold">Lots</h2>
-          <table className="w-full text-sm"><thead><tr className="text-left"><th>Lot</th><th>Available</th><th>Reserved</th><th>Status</th><th /></tr></thead>
+          <div className="-mx-5 overflow-x-auto px-5"><table className="w-full text-sm"><thead><tr className="text-left"><th>Lot</th><th>Available</th><th>Reserved</th><th>Status</th><th /></tr></thead>
             <tbody>{lots.map((l) => (
               <tr key={l.id}><td>{l.lot_code}</td><td>{l.qty_available}</td><td>{l.qty_reserved}</td><td>{l.status}{l.quarantined_by_kind ? ` (${l.quarantined_by_kind})` : ''}</td>
                 <td className="space-x-2 whitespace-nowrap">
@@ -287,7 +287,7 @@ export default function Admin() {
                   {l.status === 'quarantined' && <button className="btn" disabled={busy} onClick={() => { const reason = ask('Release reason'); if (reason) void act(() => post(`/admin/lots/${l.id}/release`, { reason }), 'Released.'); }}>Release</button>}
                   {l.status === 'quarantined' && l.qty_available === '0.000' && l.qty_reserved === '0.000' &&
                     <button className="btn" disabled={busy} onClick={() => { const reason = ask('Close reason'); if (reason) void act(() => post(`/admin/lots/${l.id}/close`, { reason }), 'Closed.'); }}>Close</button>}
-                </td></tr>))}</tbody></table>
+                </td></tr>))}</tbody></table></div>
         </section>)}
 
       {tab === 'flags' && (

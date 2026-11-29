@@ -114,10 +114,10 @@ function CommandSearch({ items, orgId }: { items: { href: string; label: string 
   return (
     <div className="relative hidden w-full max-w-[560px] md:block">
       <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--muted)' }}><Icon name="search" size={18} /></span>
-      <input ref={ref} className="input pl-10 pr-14" placeholder="Search pages: marketplace, orders, inventory…" aria-label="Search pages"
+      <input ref={ref} className="input" style={{ paddingLeft: 40, paddingRight: 64 }} placeholder="Search pages…" aria-label="Search pages"
         value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) go(hits[0].href); if (e.key === 'Escape') setOpen(false); }} />
-      <kbd className="absolute right-3 top-1/2 -translate-y-1/2 rounded border px-1.5 text-xs" style={{ color: 'var(--muted)', borderColor: 'var(--border)' }}>Ctrl K</kbd>
+      <kbd className="absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border px-1.5 text-xs lg:block" style={{ color: 'var(--muted)', borderColor: 'var(--border)' }}>Ctrl K</kbd>
       {open && hits.length > 0 && (
         <ul className="absolute left-0 right-0 top-12 z-30 rounded-xl border bg-white p-1" style={{ borderColor: 'var(--border)', boxShadow: 'var(--shadow-lg)' }} role="listbox">
           {hits.map((h) => (
