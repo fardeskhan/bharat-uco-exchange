@@ -4,7 +4,10 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { api, json } from '@/lib/api';
 import { ClientError } from '@/lib/errors';
-import { formatDateTime, formatRupees, humanize, KG_PATTERN, parseKg, parseRupees, RUPEE_PATTERN } from '@/lib/format';
+import { dealSteps } from '@/lib/dashboard';
+import { formatDate, formatDateTime, formatRupees, humanize, KG_PATTERN, parseKg, parseRupees, RUPEE_PATTERN } from '@/lib/format';
+import { Icon } from '@/components/icons';
+import { Timeline } from '@/components/kit';
 import { COMMISSION_STATUS, DEAL_STATUS, label, SETTLEMENT_STATUS } from '@/lib/labels';
 import { can } from '@/lib/permissions';
 import { filesIn, requireFiles, uploadFiles } from '@/lib/upload';
@@ -21,7 +24,8 @@ import { Alerts, OrgGate, SectionError } from '@/components/ui';
 interface Deal { id: string; deal_code: string; status: string; quality_status: string; settlement_status: string; my_side: 'buyer' | 'seller';
   current_version_id: string | null; accepted_version_id: string | null; current_determination_id: string | null; amendment_pending: boolean;
   dispute_hold: boolean; final_qty_kg: string | null; accepted_at: string | null; claim_window_ends_at: string | null;
-  cancel_requested_by_org_id: string | null; buyer_org_id: string; seller_org_id: string; eway_bill_missing_at: string | null }
+  cancel_requested_by_org_id: string | null; buyer_org_id: string; seller_org_id: string; eway_bill_missing_at: string | null;
+  dispatched_at: string | null; received_at: string | null; quantity_final_at: string | null; completed_at: string | null; created_at: string }
 interface Version { id: string; version_no: number; kind: string; proposed_by_org_id: string; qty_kg: string; price_paise_per_kg: string;
   tolerance_bps: number; terms: { quality?: Record<string, string>; delivery?: Record<string, string> }; expires_at: string; content_hash: string;
   est_commission: { buyer: string; seller: string }; taxable_value_paise: string }
@@ -107,10 +111,40 @@ function DealView() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">DealPass {deal.deal_code}</h1>
-        <Link className="btn" href={orgHref('/deals', orgId)}>All deals</Link>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm"><Link className="muted hover:underline" href={orgHref('/deals?view=orders', orgId)}>Orders</Link> <span className="muted">/</span> {deal.deal_code}</p>
+          <h1 className="mt-1 text-[26px] font-bold">Order #{deal.deal_code}</h1>
+          <p className="muted">UCO{(inForce ?? current) ? ` · ${(inForce ?? current)!.qty_kg} kg` : ''} · you are the {deal.my_side}</p>
+        </div>
+        <span className={`badge ${deal.status === 'negotiating' ? 'badge-blue' : ['rejected', 'cancelled', 'voided', 'expired', 'withdrawn'].includes(deal.status) ? 'badge-red' : 'badge-green'} px-3 py-1 text-sm`}>
+          {label(DEAL_STATUS, deal.status)}</span>
       </div>
+      {deal.status !== 'negotiating' && (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <section className="card">
+            <h2 className="panel-title mb-5">Order tracking</h2>
+            <Timeline steps={dealSteps(deal.status).map((s, i) => ({ ...s,
+              sub: formatDate([deal.accepted_at, deal.dispatched_at, deal.received_at, deal.quantity_final_at, deal.completed_at][i]) || undefined }))} />
+            <h3 className="mb-2 mt-6 font-semibold">Order details</h3>
+            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+              {[['Your side', deal.my_side === 'buyer' ? 'Buyer' : 'Seller'],
+                ['Counterparty', deal.accepted_at ? 'Shown in Counterparty contact below' : '—'],
+                ['Agreed price', inForce ? `${formatRupees(inForce.price_paise_per_kg)} / kg` : '—'],
+                ['Quantity', inForce ? `${inForce.qty_kg} kg${deal.final_qty_kg ? ` (final ${deal.final_qty_kg} kg)` : ''}` : '—'],
+                ['Total value (excl. GST)', inForce ? formatRupees(inForce.taxable_value_paise) : '—'],
+                ['Accepted on', formatDateTime(deal.accepted_at) || '—']].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3 border-b py-1.5" style={{ borderColor: 'var(--border)' }}><dt className="muted">{k}</dt><dd className="font-semibold">{v}</dd></div>))}
+            </dl>
+          </section>
+          <section className="card space-y-3">
+            <h2 className="panel-title">Shortcuts</h2>
+            <Link className="btn btn-secondary btn-block justify-start" href={orgHref('/documents', orgId)}><Icon name="file" size={17} />View documents</Link>
+            {deal.accepted_at && <a className="btn btn-secondary btn-block justify-start" href="#contact"><Icon name="team" size={17} />Counterparty contact</a>}
+            <a className="btn btn-secondary btn-block justify-start" href="#settlement"><Icon name="rupee" size={17} />Settlement records</a>
+            <p className="text-xs muted">Tracking follows the DealPass status and its dispatch and receipt evidence; live transport tracking is not part of the pilot.</p>
+          </section>
+        </div>)}
       <section className="card flex flex-wrap gap-2" aria-label="Status">
         <span className="chip">Deal: {label(DEAL_STATUS, deal.status)}</span>
         <span className="chip">Settlement (offline, between parties): {label(SETTLEMENT_STATUS, deal.settlement_status)}</span>
@@ -176,7 +210,7 @@ function DealView() {
         </section>)}
 
       {deal.accepted_at && (
-        <section className="card space-y-2 text-sm">
+        <section className="card space-y-2 text-sm" id="contact">
           <h2 className="font-semibold">Counterparty contact</h2>
           {contact ? (<div><p><strong>{contact.organization.legal_name}</strong> · {[contact.organization.city, contact.organization.district, contact.organization.state].filter(Boolean).join(', ')}</p>
             <ul>{contact.contacts.map((c) => <li key={c.email}>{c.name} · {c.email}{c.mobile ? ` · ${c.mobile}` : ''}</li>)}</ul>
@@ -300,7 +334,7 @@ function DealView() {
         </form>)}
 
       {deal.accepted_at && (
-        <section className="card space-y-3 text-sm">
+        <section className="card space-y-3 text-sm" id="settlement">
           <h2 className="font-semibold">Settlement (offline, between parties)</h2>
           <p className="muted">Reported by the parties. COSMY does not process, hold or verify these funds, and settlement never changes COSMY commission.</p>
           <SectionError what="settlement reports" error={settlements.error} />

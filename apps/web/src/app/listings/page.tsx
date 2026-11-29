@@ -108,6 +108,43 @@ function CreateListing({ orgId, lots, onDone }: { orgId: string; lots: Lot[]; on
   );
 }
 
+interface ProposalRow { id: string; deal_code: string; status: string; offer_id: string | null; created_at: string;
+  current_terms: { version_no: number; qty_kg: string; price_paise_per_kg: string; proposed_by: 'you' | 'counterparty'; expires_at: string } | null }
+
+/** Reference screen 11 "Offers received": the DealPass proposals on this listing, best price first. Accepting happens on the
+ *  DealPass page, where the owner confirms the exact version and content hash (§9.1). */
+function OffersReceived({ orgId, offerId, basePaise }: { orgId: string; offerId: string; basePaise: string }) {
+  const loader = useCallback(() => api<ProposalRow[]>('/deals?status=negotiating', { orgId }), [orgId]);
+  const deals = useLoad(loader);
+  const rows = (deals.data ?? []).filter((d) => d.offer_id === offerId && d.current_terms)
+    .sort((a, b) => Number(BigInt(b.current_terms!.price_paise_per_kg) - BigInt(a.current_terms!.price_paise_per_kg)));
+  const best = rows[0]?.current_terms?.price_paise_per_kg;
+  return (
+    <div>
+      <h3 className="mb-2 font-semibold">Offers received</h3>
+      {deals.error && <p className="error text-sm">{deals.error}</p>}
+      {deals.data && rows.length === 0 && <p className="text-sm muted">No open proposals on this listing yet.</p>}
+      <ul className="space-y-2">
+        {rows.map((d) => {
+          const t = d.current_terms!;
+          const diff = BigInt(t.price_paise_per_kg) - BigInt(basePaise);
+          return (
+            <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-xl border p-3" style={{ borderColor: t.price_paise_per_kg === best ? '#bfe3cb' : 'var(--border)' }}>
+              <div className="min-w-[160px] flex-1">
+                <p className="text-[17px] font-bold">{formatRupees(t.price_paise_per_kg)} <span className="text-sm font-normal muted">/ kg</span>
+                  {t.price_paise_per_kg === best && <span className="badge badge-green ml-2">Best</span>}</p>
+                <p className="text-sm muted">{d.deal_code} · {tonnes([t.qty_kg])} tonnes · v{t.version_no} by {t.proposed_by === 'you' ? 'you' : 'the buyer'}
+                  {diff !== 0n && <> · {diff > 0n ? '+' : '−'}{formatRupees(diff < 0n ? -diff : diff)} vs your price</>}</p>
+              </div>
+              <Link className="btn btn-sm" href={orgHref(`/deals/${d.id}`, orgId)}>Review &amp; accept</Link>
+              <Link className="btn btn-secondary btn-sm" href={orgHref(`/deals/${d.id}`, orgId)}>Negotiate</Link>
+            </li>);
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function Listings() {
   const router = useRouter();
   const pathname = usePathname();
@@ -156,8 +193,7 @@ function Listings() {
                   {[['Location', sel.district ?? '—'], ['Indicative price', `${formatRupees(sel.indicative_price_paise_per_kg)} / kg`], ['Proposals received', String(sel.open_proposals ?? 0)],
                     ['Valid until', formatDate(sel.valid_until)]].map(([k, val]) => <div key={k} className="rounded-lg bg-slate-50 p-3"><dt className="muted">{k}</dt><dd className="text-base font-semibold">{val}</dd></div>)}
                 </dl>
-                <p className="text-sm muted">Proposals are DealPasses: open them in Bids &amp; Offers to counter, reject or accept the same version and hash.</p>
-                <div className="flex flex-wrap gap-2"><Link className="btn" href={orgHref('/deals?view=negotiating', orgId)}>View proposals <Icon name="arrowRight" size={16} /></Link></div>
+                <OffersReceived orgId={orgId!} offerId={sel.id} basePaise={sel.indicative_price_paise_per_kg} />
               </section>)}
             <section className="card card-flush">
               <div className="flex flex-wrap items-center justify-between gap-3 p-4">

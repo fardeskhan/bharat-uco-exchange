@@ -3,6 +3,8 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, refresh } from '@/lib/api';
+import { useLoad } from '@/lib/use-load';
+import { KpiCard } from '@/components/kit';
 
 // COSMY staff console (v3.2 §5.3, §13.12, §18): verification queue with checklist decisions and portal-check evidence,
 // aggregator applications, the maker-checker inbox (approve needs password + authenticator code), the collection
@@ -10,7 +12,25 @@ import { api, ApiError, refresh } from '@/lib/api';
 // signed-in staff member has the role and a 2FA-verified session.
 
 interface Me { name: string; platform_roles: string[]; mfa_enabled?: boolean; session_mfa_verified?: boolean }
-interface OrgRow { id: string; org_type: string; legal_name: string; verification_status: string; status: string; gstin: string | null }
+interface OrgRow { id: string; org_type: string; legal_name: string; verification_status: string; status: string; gstin: string | null; state?: string | null }
+
+/** Console KPI row (reference screen 16). Each count is requested on its own; a role that may not read a source shows "—". */
+function ConsoleKpis() {
+  const orgsL = useCallback(() => api<OrgRow[]>('/admin/orgs'), []);
+  const pendingL = useCallback(() => api<OrgRow[]>('/admin/orgs?verification_status=pending_review'), []);
+  const actionsL = useCallback(() => api<unknown[]>('/admin/actions'), []);
+  const flagsL = useCallback(() => api<unknown[]>('/admin/fraud-flags?status=open'), []);
+  const all = useLoad(orgsL), pending = useLoad(pendingL), actions = useLoad(actionsL), flags = useLoad(flagsL);
+  const v = (x: { data?: unknown[]; error: string | null }) => (x.error ? '—' : x.data?.length ?? '…');
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <KpiCard icon="building" tone="green" label="Total Businesses" value={v(all)} sub={all.error ? 'not visible to your role' : undefined} />
+      <KpiCard icon="file" tone="amber" label="Pending KYC" value={v(pending)} sub={pending.error ? 'not visible to your role' : undefined} />
+      <KpiCard icon="shield" tone="blue" label="Awaiting your approval" value={v(actions)} sub={actions.error ? 'not visible to your role' : undefined} />
+      <KpiCard icon="info" tone="red" label="Open fraud flags" value={v(flags)} sub={flags.error ? 'not visible to your role' : undefined} />
+    </div>
+  );
+}
 interface Doc { id: string; doc_type: string; file_id: string; status: string; created_at: string }
 interface Item { code: string; label: string; doc_type: string | null; required: string; portal_check: boolean }
 interface Detail { org: OrgRow; documents: Doc[]; fraud_flags: { id: string; rule_code: string; status: string }[] }
@@ -130,42 +150,49 @@ export default function Admin() {
   if (!me.session_mfa_verified) {
     return <p className="card error">COSMY staff must sign in with an authenticator code to use the console. Sign out and sign in again.</p>;
   }
-  const TABS = [['verification', 'Verification'], ['applications', 'Aggregator applications'], ['inbox', 'Approvals'], ['collections', 'Dispatch queue'],
+  const TABS = [['verification', 'KYC & Verification'], ['applications', 'Aggregator applications'], ['inbox', 'Approvals'], ['collections', 'Dispatch queue'],
     ['lots', 'Lots'], ['flags', 'Fraud flags']];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-xl font-bold">COSMY console</h1><p className="muted text-sm">{me.name} · {me.platform_roles.join(', ')}</p></div>
-        <Link className="btn" href="/dashboard">Dashboard</Link>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><h1 className="text-[26px] font-bold">Admin Console</h1><p className="mt-1 text-[15px] muted">Manage the UCO marketplace · {me.name} ({me.platform_roles.join(', ')})</p></div>
       </div>
-      <nav className="flex flex-wrap gap-2">{TABS.map(([k, v]) => (
-        <button key={k} className="btn" aria-pressed={tab === k} style={tab === k ? { outline: '2px solid currentColor' } : {}} onClick={() => { setTab(k); setDetail(null); }}>{v}</button>))}
+      <ConsoleKpis />
+      <nav className="tabs card p-2" role="tablist">{TABS.map(([k, v]) => (
+        <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} onClick={() => { setTab(k); setDetail(null); }}>{v}</button>))}
       </nav>
       {error && <p className="card error" role="alert">{error}</p>}
       {notice && <p className="card" role="status">{notice}</p>}
 
       {tab === 'verification' && !detail && (
-        <section className="card"><h2 className="font-semibold">Waiting for review</h2>
-          {orgs.length === 0 ? <p className="muted text-sm">Nothing waiting.</p> : (
-            <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>{orgs.map((o) => (
-              <li key={o.id} className="flex justify-between py-2"><span>{o.legal_name} · {o.org_type}</span>
-                <button className="btn" onClick={() => openOrg(o)}>Review</button></li>))}</ul>)}
+        <section className="card card-flush"><h2 className="panel-title p-5 pb-3">Recent KYC Requests</h2>
+          {orgs.length === 0 ? <p className="px-5 pb-5 text-sm muted">Nothing waiting.</p> : (
+            <div className="overflow-x-auto"><table className="table">
+              <thead><tr><th>Business Name</th><th>Type</th><th>State</th><th>GSTIN</th><th>Action</th></tr></thead>
+              <tbody>{orgs.map((o) => (
+                <tr key={o.id}><td className="font-semibold">{o.legal_name}</td><td className="capitalize">{o.org_type}</td><td>{o.state ?? '—'}</td>
+                  <td>{o.gstin ?? <span className="muted">exempt</span>}</td>
+                  <td><button className="btn btn-sm" onClick={() => openOrg(o)}>Review</button></td></tr>))}</tbody>
+            </table></div>)}
         </section>)}
       {tab === 'verification' && detail && (
-        <section className="card space-y-3">
-          <div className="flex justify-between"><h2 className="font-semibold">{detail.org.legal_name} · {detail.org.org_type}</h2>
-            <button className="btn" onClick={() => setDetail(null)}>Back</button></div>
+        <section className="card space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><h2 className="text-xl font-bold">{detail.org.legal_name}</h2><p className="text-sm capitalize muted">{detail.org.org_type} · KYC review</p></div>
+            <button className="btn btn-secondary btn-sm" onClick={() => setDetail(null)}>Back to queue</button></div>
           {detail.fraud_flags.filter((f) => f.status === 'open').length > 0 &&
             <p className="error text-sm">Open fraud flags: {detail.fraud_flags.filter((f) => f.status === 'open').map((f) => f.rule_code).join(', ')}</p>}
-          <ul className="text-sm">{detail.documents.map((d) => (
-            <li key={d.id} className="flex justify-between py-1"><span>{d.doc_type} · {d.status}</span>
-              <button className="btn" onClick={() => viewDoc(d.file_id)}>View (logged)</button></li>))}</ul>
+          <h3 className="font-semibold">Documents</h3>
+          <ul className="divide-y rounded-xl border text-sm" style={{ borderColor: 'var(--border)' }}>{detail.documents.map((d) => (
+            <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5"><span className="capitalize">{d.doc_type.replace(/_/g, ' ')} <span className="badge ml-2">{d.status}</span></span>
+              <button className="btn btn-secondary btn-sm" onClick={() => viewDoc(d.file_id)}>View (logged)</button></li>))}</ul>
+          <h3 className="font-semibold">Checklist decision</h3>
           <form onSubmit={decide} className="space-y-2">
             {items.map((i) => (
-              <div key={i.code} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="min-w-60">{i.label}</span>
-                <select className="input" name={`r_${i.code}`} aria-label={`${i.label} result`}
+              <div key={i.code} className="flex flex-wrap items-center gap-3 border-b pb-2 text-sm" style={{ borderColor: 'var(--border)' }}>
+                <span className="min-w-60 flex-1">{i.label}</span>
+                <select className="input max-w-[140px]" name={`r_${i.code}`} aria-label={`${i.label} result`}
                   defaultValue={i.required === 'always' || (i.required === 'if_gstin' && detail.org.gstin) ? 'pass' : 'na'}>
                   <option value="pass">Pass</option><option value="fail">Fail</option><option value="na">N/A</option></select>
                 {i.portal_check && (i.required === 'always' || (i.required === 'if_gstin' && detail.org.gstin)) && (evidence[i.code] ? <span>Portal evidence attached</span> :

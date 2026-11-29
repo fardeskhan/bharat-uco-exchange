@@ -8,7 +8,7 @@ import { can } from './permissions';
 export interface NavItem { href: string; label: string; icon: IconName; match?: string }
 export interface NavSection { title?: string; items: NavItem[] }
 
-export function navFor(m: Membership | null): NavSection[] {
+export function navFor(m: Membership | null, opts: { staff?: boolean } = {}): NavSection[] {
   const main: NavItem[] = [{ href: '/dashboard', label: 'Dashboard', icon: 'dashboard' }];
   if (m) {
     if (FEATURES.marketplace(m)) main.push({ href: '/marketplace', label: 'Marketplace', icon: 'marketplace' });
@@ -25,8 +25,12 @@ export function navFor(m: Membership | null): NavSection[] {
   }
   const org: NavItem[] = [];
   if (m) org.push({ href: '/org', label: can(m, 'org:manage') ? 'Organization & Team' : 'Organization', icon: 'team' });
+  if (m && can(m, 'org:manage')) org.push({ href: '/documents', label: 'Documents', icon: 'documents' });
+  if (m && can(m, 'commission:read')) org.push({ href: '/billing', label: 'Commission & Billing', icon: 'rupee' });
   org.push({ href: '/settings', label: 'Settings', icon: 'settings' });
-  return [{ items: main }, { title: 'Organization', items: org }];
+  const sections: NavSection[] = [{ items: main }, { title: 'Organization', items: org }];
+  if (opts.staff) sections.push({ title: 'COSMY', items: [{ href: '/admin', label: 'Admin Console', icon: 'shield' }] });
+  return sections;
 }
 
 /** Whether a nav item is the current page (path, plus the query marker for entries that share a path). */

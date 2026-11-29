@@ -34,7 +34,8 @@ function AppShell({ children }: { children: ReactNode }) {
   const search = useSearchParams().toString();
   const { session, orgs, org, select } = useActiveOrg();
   const [drawer, setDrawer] = useState(false);
-  const sections = useMemo(() => navFor(org), [org]);
+  const staff = (session.me?.platform_roles.length ?? 0) > 0;
+  const sections = useMemo(() => navFor(org, { staff }), [org, staff]);
   useEffect(() => { setDrawer(false); }, [pathname, search]);
 
   const sidebar = (
@@ -88,7 +89,7 @@ function AppShell({ children }: { children: ReactNode }) {
             <Icon name="bell" size={22} /></Link>
           <Link href="/#how-it-works" className="hidden rounded-lg p-2 hover:bg-slate-100 sm:block" aria-label="Help" title="How COSMY works"><Icon name="help" size={22} /></Link>
           <span className="mx-1 hidden h-8 w-px md:block" style={{ background: 'var(--border)' }} />
-          <OrgMenu name={org?.legal_name ?? session.me?.name ?? ''} role={org ? roleLabel(org.role) : session.me ? 'No organization yet' : ''}
+          <OrgMenu name={org?.legal_name ?? session.me?.name ?? ''} role={org ? roleLabel(org.role) : staff ? 'COSMY staff' : session.me ? 'No organization yet' : ''}
             orgs={orgs.map((o) => ({ id: o.org_id, label: o.legal_name, sub: `${o.org_type} · ${roleLabel(o.role)}` }))} current={org?.org_id}
             onSelect={select} onSignOut={() => void session.signOut()} />
         </div>

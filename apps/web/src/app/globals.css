@@ -112,6 +112,9 @@ a { color: inherit; }
 .seg button { border: 0; background: #fff; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--sidebar); color: #fff; border-radius: 6px; }
 
+/* Tailwind v4 divides default to currentColor; use the subtle border everywhere. */
+.divide-y > :not(:last-child) { border-color: var(--border); }
+
 /* Legacy utility kept for existing pages: table inside a card without the .table class */
 .card table:not(.table) th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; padding: 8px 6px; border-bottom: 1px solid var(--border); }
 .card table:not(.table) td { padding: 8px 6px; border-bottom: 1px solid var(--border); }

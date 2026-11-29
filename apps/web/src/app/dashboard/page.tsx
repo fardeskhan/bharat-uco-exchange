@@ -35,7 +35,7 @@ function DashboardInner() {
   const { session, org } = useActiveOrg();
   if (!session.loaded) return <p className="muted">Loading…</p>;
   if (session.error) return <p className="card error" role="alert">{session.error}</p>;
-  if (!org) return <Welcome name={session.me?.name ?? ''} />;
+  if (!org) return <Welcome name={session.me?.name ?? ''} staff={(session.me?.platform_roles.length ?? 0) > 0} />;
   if (org.org_type === 'aggregator' && org.role !== 'collection_agent' && org.verification_status === 'verified') return <TradingDashboard org={org} kind="aggregator" />;
   if (org.org_type === 'buyer' && org.verification_status === 'verified') return <TradingDashboard org={org} kind="buyer" />;
   if (FEATURES.collections(org)) return <CollectionsHome org={org} />;
@@ -398,10 +398,11 @@ function NotYetVerified({ org }: { org: Membership }) {
   );
 }
 
-function Welcome({ name }: { name: string }) {
+function Welcome({ name, staff }: { name: string; staff: boolean }) {
   const router = useRouter();
-  // A signed-in user without an organization continues straight into business onboarding (reference screens 03–06).
-  useEffect(() => { router.replace('/onboarding'); }, [router]);
+  // A signed-in user without an organization continues straight into business onboarding (reference screens 03–06);
+  // COSMY staff, who act for no organization, go to the console instead.
+  useEffect(() => { router.replace(staff ? '/admin' : '/onboarding'); }, [router, staff]);
   return (
     <div>
       <Header title={`Welcome${name ? `, ${name}` : ''} 👋`} subtitle="Register your business to start trading used cooking oil on COSMY." />

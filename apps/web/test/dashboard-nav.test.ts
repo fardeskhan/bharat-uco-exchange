@@ -12,7 +12,7 @@ const GRANTS: Record<string, string[]> = {
 };
 const m = (org_type: string, role: string, extra: Partial<Membership> = {}): Membership => ({ org_id: 'o', org_type, legal_name: 'X', role,
   verification_status: 'verified', status: 'active', my_permissions: GRANTS[role], ...extra });
-const labels = (mm: Membership | null) => navFor(mm).flatMap((s) => s.items.map((i) => i.label));
+const labels = (mm: Membership | null, opts?: { staff?: boolean }) => navFor(mm, opts).flatMap((s) => s.items.map((i) => i.label));
 
 describe('dashboard figures come from rows, exactly', () => {
   it('sums kg strings to tonnes without floating point', () => {
@@ -53,19 +53,23 @@ describe('dashboard figures come from rows, exactly', () => {
 describe('sidebar navigation follows the membership', () => {
   it('aggregator owner sees the full trading set', () => {
     expect(labels(m('aggregator', 'org_owner'))).toEqual(['Dashboard', 'Marketplace', 'My Listings', 'Bids & Offers', 'Orders', 'Collections', 'Inventory',
-      'Market Rates', 'Organization & Team', 'Settings']);
+      'Market Rates', 'Organization & Team', 'Documents', 'Commission & Billing', 'Settings']);
   });
-  it('finance staff and agents see only what they can use', () => {
-    expect(labels(m('aggregator', 'org_finance_staff'))).toEqual(['Dashboard', 'Organization', 'Settings']);
+  it('finance staff see billing only; agents see their pickups', () => {
+    expect(labels(m('aggregator', 'org_finance_staff'))).toEqual(['Dashboard', 'Organization', 'Commission & Billing', 'Settings']);
     expect(labels(m('aggregator', 'collection_agent'))).toEqual(['Dashboard', 'My Pickups', 'Organization', 'Settings']);
   });
   it('buyers have no listings, collections or inventory; generators no trading', () => {
     expect(labels(m('buyer', 'org_staff'))).toEqual(['Dashboard', 'Marketplace', 'Bids & Offers', 'Orders', 'Market Rates', 'Organization', 'Settings']);
-    expect(labels(m('generator', 'org_owner'))).toEqual(['Dashboard', 'Collections', 'Organization & Team', 'Settings']);
+    expect(labels(m('generator', 'org_owner'))).toEqual(['Dashboard', 'Collections', 'Organization & Team', 'Documents', 'Commission & Billing', 'Settings']);
   });
   it('unverified organizations and users without one see no trading pages', () => {
-    expect(labels(m('aggregator', 'org_owner', { verification_status: 'draft' }))).toEqual(['Dashboard', 'Organization & Team', 'Settings']);
+    expect(labels(m('aggregator', 'org_owner', { verification_status: 'draft' }))).toEqual(['Dashboard', 'Organization & Team', 'Documents',
+      'Commission & Billing', 'Settings']);
     expect(labels(null)).toEqual(['Dashboard', 'Settings']);
+  });
+  it('COSMY staff get the admin console entry', () => {
+    expect(labels(null, { staff: true })).toEqual(['Dashboard', 'Settings', 'Admin Console']);
   });
   it('marks the active entry, telling the two deal views apart', () => {
     const items = navFor(m('aggregator', 'org_owner')).flatMap((s) => s.items);
