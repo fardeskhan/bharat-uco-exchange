@@ -284,8 +284,11 @@ function DealView() {
           {mayAccept && (
             <form className="flex flex-wrap gap-2" onSubmit={(e) => {
               e.preventDefault(); const f = new FormData(e.currentTarget);
-              void run('qty-confirm', (k) => post('/quantity/confirm', k, { qty_kg: parseKg(String(f.get('qty'))), expected_determination_id: deal.current_determination_id }),
-                'Your figure is recorded; it becomes final when both sides confirm the same figure.');
+              void run('qty-confirm', (k) => post('/quantity/confirm', k, { qty_kg: parseKg(String(f.get('qty'))), expected_determination_id: deal.current_determination_id }) as
+                Promise<{ agreed?: boolean; closed_dispute_ids?: string[] }>,
+                (r) => !r.agreed ? 'Your figure is recorded; it becomes final when both sides confirm the same figure.'
+                  : r.closed_dispute_ids?.length ? 'Both sides agreed. The quantity is final and the automatic quantity dispute is closed by agreement (SPEC-44).'
+                  : 'Both sides agreed. The quantity is final.');
             }}>
               <input className="input" style={{ maxWidth: 200 }} name="qty" required pattern={KG_PATTERN} placeholder="Agreed kg" aria-label="Agreed quantity" />
               <button className="btn" disabled={busy}>Confirm this quantity</button>

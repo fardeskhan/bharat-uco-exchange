@@ -208,17 +208,56 @@ describe('Fulfilment: dispatch, receipt, tolerance, quality, waiver, completion 
     expect(q1.body.agreed).toBe(false);
     const q2 = await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '970' }, S(t));
     expect(q2.body.agreed).toBe(false);
+    // A one-sided confirmation closes nothing (SPEC-44).
+    expect((await ctx.owner.dispute.findUniqueOrThrow({ where: { id: rc.body.dispute_id } })).status).toBe('open');
     // The buyer moves to the seller's figure: both confirmed 970 on the same current determination → mutual_agreement.
     const q3 = await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '970' });
     expect([q3.body.agreed, q3.body.determination.method, q3.body.determination.is_provisional, q3.body.determination.final_qty_kg])
       .toEqual([true, 'mutual_agreement', false, '970.000']);
     expect((await ledger(d.dealId)).filter((e) => e.side === 'buyer').map((e) => [e.entryType, e.amountPaise]))
       .toEqual([['accrual', 57000n], ['reversal', -57000n], ['accrual', 58200n]]);
-    // The quantity dispute is not closed by code (SPEC-44): it stays open for Compliance, so the deal cannot complete.
-    expect((await ctx.owner.dispute.findUniqueOrThrow({ where: { id: rc.body.dispute_id } })).status).toBe('open');
+    // SPEC-44 (approved): the system-opened quantity dispute closes by recorded bilateral agreement in the same transaction, with its
+    // own disposition and audit event, and the holds are released because no other deal-affecting dispute is open.
+    expect(q3.body.closed_dispute_ids).toEqual([rc.body.dispute_id]);
+    const closed = await ctx.owner.dispute.findUniqueOrThrow({ where: { id: rc.body.dispute_id } });
+    expect([closed.status, closed.outcome, closed.resolvedAt !== null]).toEqual(['closed', 'mutual_agreement', true]);
+    expect(closed.outcomeRationale).toContain(q3.body.determination.determination_id);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'dispute.closed_by_agreement', resourceId: rc.body.dispute_id } })).toBe(1);
+    expect((await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: d.dealId } })).disputeHold).toBe(false);
+    expect((await ctx.owner.commissionObligation.findMany({ where: { dealId: d.dealId } })).every((o) => !o.disputeHold)).toBe(true);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'deal.hold_released', resourceId: d.dealId } })).toBe(1);
     // A stale expected determination is refused.
     expect((await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '970', expected_determination_id: rc.body.determination.determination_id })).body.error.code)
       .toBe('STALE_DETERMINATION');
+  });
+
+  it('SPEC-44: closing the quantity dispute by agreement keeps the hold while another deal-affecting dispute is open', async () => {
+    const d = await acceptedDeal(ctx, t);
+    await dispatch(ctx, t, d.dealId, '1000');
+    const rc = await receive(ctx, t, d.dealId, '950');
+    const f = await evidenceFile(ctx, t.buyerOwner, t.buyer.id);
+    const qd = await post(`/deals/${d.dealId}/quality/dispute`, { reason: 'FFA above the agreed limit (synthetic)', evidence_file_ids: [f] });
+    expect(qd.status).toBe(200);
+    await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '960' }, S(t));
+    const q = await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '960' });
+    expect([q.body.agreed, q.body.closed_dispute_ids]).toEqual([true, [rc.body.dispute_id]]);
+    const quality = await ctx.owner.dispute.findFirstOrThrow({ where: { subjectId: d.dealId, category: 'quality' } });
+    expect(quality.status).toBe('open'); // a party-raised dispute is never closed by agreement on quantity
+    expect((await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: d.dealId } })).disputeHold).toBe(true);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'deal.hold_released', resourceId: d.dealId } })).toBe(0);
+  });
+
+  it('SPEC-44: a quantity dispute already pending a staff determination is left to the dispute workflow', async () => {
+    const d = await acceptedDeal(ctx, t);
+    await dispatch(ctx, t, d.dealId, '1000');
+    const rc = await receive(ctx, t, d.dealId, '940');
+    await ctx.owner.dispute.update({ where: { id: rc.body.dispute_id }, data: { status: 'determination_pending' } }); // fixture: M6 staff step
+    await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '945' }, S(t));
+    const q = await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '945' });
+    expect([q.body.agreed, q.body.closed_dispute_ids]).toEqual([true, []]);
+    const dispute = await ctx.owner.dispute.findUniqueOrThrow({ where: { id: rc.body.dispute_id } });
+    expect([dispute.status, dispute.outcome]).toEqual(['determination_pending', null]);
+    expect((await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: d.dealId } })).disputeHold).toBe(true);
   });
 
   it('quality dispute inside the claim window opens a quality dispute and the hold; after the window it is 422 CLAIM_WINDOW_CLOSED', async () => {

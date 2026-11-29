@@ -171,7 +171,8 @@ export class DealFulfilmentService {
   /**
    * Each party's owner confirms a figure against the current determination. When both have confirmed the same figure on the same
    * current determination, a `mutual_agreement` determination supersedes it (§9.4; 409 STALE_DETERMINATION if another landed).
-   * The quantity dispute itself is not closed here: disputes are resolved only through the dispute workflow (SPEC-44, M6).
+   * SPEC-44 (approved, DEC-IMPL-1): once the mutual determination is posted, the system-opened quantity dispute closes by recorded
+   * bilateral agreement (closeByAgreement). Party-raised disputes, other categories and disputes already in staff review are untouched.
    */
   async confirmQuantity(ctx: OrgContext, userId: string, id: string, input: { qty_kg: string; expected_determination_id?: string | null }, req: AppRequest) {
     return this.prisma.$transaction(async (tx) => {
@@ -195,8 +196,10 @@ export class DealFulfilmentService {
         dispatched_qty_kg: (dispatch?.confirmedValues as { qty_kg?: string } | null)?.qty_kg ?? null,
         received_qty_kg: (receipt?.confirmedValues as { qty_kg?: string } | null)?.qty_kg ?? null,
         rationale: 'Both parties confirmed the same quantity (§13.8 quantity/confirm)' }, userId, req);
-      await this.tryComplete(tx, deal.id, new Date(), req);
-      return { deal_id: deal.id, status: det.deal_status, agreed: true, determination: det };
+      const now = new Date();
+      const closed = await this.closeByAgreement(tx, deal.id, det.determination_id, qty, now, req);
+      const status = await this.tryComplete(tx, deal.id, now, req);
+      return { deal_id: deal.id, status: status === 'completed' ? status : det.deal_status, agreed: true, determination: det, closed_dispute_ids: closed };
     });
   }
 
@@ -251,6 +254,32 @@ export class DealFulfilmentService {
   async claimWindowClosed(tx: Tx, deal: DealPass, now: Date): Promise<boolean> {
     if (deal.claimWindowEndsAt && now >= deal.claimWindowEndsAt) return true;
     return this.bothWaived(tx, deal);
+  }
+
+  /**
+   * SPEC-44: close the system-opened quantity dispute(s) of a deal by recorded bilateral agreement, inside the transaction that posted
+   * the mutual_agreement determination. Only disputes the system raised (raised_by_org_id null), category quantity, and still undecided
+   * (open / under_review / awaiting_party) are closed; a dispute already pending a staff determination, appealed or resolved is left to
+   * the dispute workflow. This is a consensual closure, not a merits decision (outcome 'mutual_agreement', its own audit event). The
+   * deal and obligation holds are released only when no other deal-affecting dispute remains. Returns the closed dispute ids.
+   */
+  private async closeByAgreement(tx: Tx, dealId: string, determinationId: string, qty: string, now: Date, req?: AppRequest): Promise<string[]> {
+    const rows = await tx.dispute.findMany({ where: { subjectType: 'deal', subjectId: dealId, category: 'quantity', raisedByOrgId: null,
+      status: { in: ['open', 'under_review', 'awaiting_party'] } } });
+    for (const d of rows) {
+      const r = await tx.dispute.updateMany({ where: { id: d.id, status: d.status }, data: { status: 'closed', outcome: 'mutual_agreement', resolvedAt: now,
+        outcomeRationale: `Closed by bilateral agreement: both parties confirmed ${qty} kg; mutual_agreement determination ${determinationId} (SPEC-44)` } });
+      if (r.count !== 1) throw new AppError(409, 'DISPUTE_CHANGED', 'The dispute changed while closing it. Try again.');
+      await this.audit.write(tx, { action: 'dispute.closed_by_agreement', resourceType: 'dispute', resourceId: d.id,
+        before: { status: d.status }, after: { status: 'closed', outcome: 'mutual_agreement', determination_id: determinationId, qty_kg: qty } }, req);
+    }
+    if (rows.length > 0 && (await this.activeOrResolvedDealDisputes(tx, dealId, now)) === 0) {
+      await tx.dealPass.update({ where: { id: dealId }, data: { disputeHold: false } });
+      await tx.commissionObligation.updateMany({ where: { dealId }, data: { disputeHold: false } });
+      await this.audit.write(tx, { action: 'deal.hold_released', resourceType: 'deal', resourceId: dealId,
+        after: { reason: 'quantity dispute closed by bilateral agreement (SPEC-44)', dispute_ids: rows.map((d) => d.id) } }, req);
+    }
+    return rows.map((d) => d.id);
   }
 
   private async activeOrResolvedDealDisputes(tx: Tx, dealId: string, at: Date): Promise<number> {
