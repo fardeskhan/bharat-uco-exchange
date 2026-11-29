@@ -231,9 +231,11 @@ export class AdminActionsService {
     const counts = { escalated: 0, expired: 0, external: 0, refreshed: 0 };
 
     for (const { id } of open) {
+      let assigned: string[] = [];
       const notify = await this.prisma.$transaction(async (tx) => {
         const a = await this.lock(tx, id);
         if (!OPEN.includes(a.status as Status)) return null;
+        const before = a.eligibleApproverIds;
         const def = this.registry.get(a.actionType);
         const payload = def.parse(a.payload);
         const party = await def.partyOrgIds(payload, tx);
@@ -243,6 +245,9 @@ export class AdminActionsService {
           : await this.eligibility.eligibleCheckers(def.checkerRoles, party, excluded, tx);
         await tx.adminAction.update({ where: { id }, data: { eligibleApproverIds: eligible } });
         counts.refreshed++;
+        // SVC-08: a reviewer who becomes eligible on an escalated or external-review action (e.g. an appointed temporary Independent
+        // Reviewer) is told once eligibility is recorded, because only now can they open it (§5.8).
+        if (a.status === 'escalated' || a.status === 'external_review_required') assigned = eligible.filter((u) => !before.includes(u));
 
         if (eligible.length === 0 && a.status !== 'external_review_required') {
           const to = nextStatus(a.status, 'require_external_review');
@@ -271,18 +276,31 @@ export class AdminActionsService {
         return null;
       });
       if (notify) await this.notifyEscalation(notify.id, notify.kind, notify.eligible);
+      if (assigned.length) await this.notifyAssigned(id, assigned);
     }
     return counts;
   }
 
+  /**
+   * §5.7 as narrowed by SVC-08 (approved option 3, 23–28 Nov 2026): Super Admins, who see the global queue, and the Independent
+   * Reviewers eligible for this action are told, with the list of eligible-but-unavailable people. An Independent Reviewer who cannot
+   * open the action (§5.8) is not notified about it.
+   */
   private async notifyEscalation(actionId: string, kind: string, eligible: string[]): Promise<void> {
-    // Super Admins and Independent Reviewers are told, with the list of eligible-but-unavailable people (§5.7).
-    const recipients = await this.eligibility.usersWithAnyRole(['super_admin', 'independent_reviewer']);
+    const superAdmins = await this.eligibility.usersWithAnyRole(['super_admin']);
+    const reviewers = await this.eligibility.usersWithAnyRole(['independent_reviewer']);
+    const recipients = [...new Set([...superAdmins, ...reviewers.filter((u) => eligible.includes(u))])];
     const users = await this.prisma.user.findMany({ where: { id: { in: [...recipients, ...eligible] } } });
     const names = users.filter((u) => eligible.includes(u.id)).map((u) => u.name).join(', ') || 'nobody';
     for (const u of users.filter((x) => recipients.includes(x.id))) {
       await this.mail.send({ to: u.email, template: `admin_action_${kind}`, data: { action_id: actionId, eligible_unavailable: names } });
     }
+  }
+
+  /** SVC-08: tell newly eligible reviewers that an escalated / external-review action now waits for their decision. */
+  private async notifyAssigned(actionId: string, userIds: string[]): Promise<void> {
+    const users = await this.prisma.user.findMany({ where: { id: { in: userIds } } });
+    for (const u of users) await this.mail.send({ to: u.email, template: 'admin_action_assigned', data: { action_id: actionId } });
   }
 
   // ───────── helpers ─────────
