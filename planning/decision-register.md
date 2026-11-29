@@ -88,10 +88,10 @@ Approved with the proposed default of each item by the product owner on behalf o
 |---|---|---|
 | SPEC-42 | Dispatch capped at the reservation; the undispatched remainder is released in the seller's dispatch action (never by a job) | Implemented |
 | SPEC-43 | Buyer-initiated proposals against published offers (pilot); narrower reading of §4.3 step 2 | Implemented |
-| SPEC-44 | A system-opened quantity dispute closes by recorded bilateral agreement once the `mutual_agreement` determination is posted; distinct disposition and audit; other disputes and holds unchanged | **To implement (DEC-IMPL-1)** |
+| SPEC-44 | A system-opened quantity dispute closes by recorded bilateral agreement once the `mutual_agreement` determination is posted; distinct disposition and audit; other disputes and holds unchanged | **Implemented (DEC-IMPL-1, 29 Nov 2026)**: `deal-fulfilment.service.ts` `closeByAgreement`; migration `20261129100000_spec44_dispute_agreement` (outcome `mutual_agreement`); v3.2 §11.18; tests in `m4-dealflow.test.ts` (S2, other open dispute keeps the hold, `determination_pending` untouched, one-sided confirmation closes nothing) |
 | SPEC-45 | Proposer and counterparty each explicitly accept the same version and hash | Implemented |
 | SPEC-46 | Both parties accept an amendment | Implemented |
 | SPEC-47 | Claim waiver echoes the content hash of the accepted version in force | Implemented |
 | SPEC-48 | B6 = yes (`provisional_accrual_on_quantity_dispute` = true) | Implemented |
 | SPEC-49 | P-03 reminders fixed on days 2 and 5; case day versioned (P-03 exception to §3.3) | Implemented |
-| SVC-08 | Least privilege: Super Admin global queue; Independent Reviewers see actions only once eligible; escalation notifications to eligible reviewers | **To implement (DEC-IMPL-2)** |
+| SVC-08 | Least privilege: Super Admin global queue; Independent Reviewers see actions only once eligible; escalation notifications to eligible reviewers | **Implemented (DEC-IMPL-2, 29 Nov 2026)**: visibility was already least-privilege; `admin-actions.service.ts` `notifyEscalation` (Super Admins + eligible reviewers) and `notifyAssigned` (newly eligible reviewers on escalated / external-review actions); v3.2 §5.7; tests in `maker-checker.test.ts` |
