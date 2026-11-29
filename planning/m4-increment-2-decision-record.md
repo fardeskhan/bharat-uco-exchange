@@ -5,7 +5,7 @@
 **Reviewed implementation baseline:** PR #2, `feat/m4-increment-2`, commit `3ea5e59f17965f71b16405ad2e51fbfb8f5fb932`  
 **Specification:** `docs/spec/cosmy-master-plan-v3.2.md`  
 **Status:** For COSMY decision. No decision is implied by the current implementation or by the proposed defaults below.
-**Decided:** All nine items approved with their proposed defaults by the product owner on behalf of COSMY (23 Nov 2026, confirmed for these items on 28 Nov 2026). See the decision log at the end; SPEC-44 and SVC-08 need code changes (DEC-IMPL-1, DEC-IMPL-2).
+**Decided:** All nine items approved with their proposed defaults by the product owner on behalf of COSMY (23 Nov 2026, confirmed for these items on 28 Nov 2026). See the decision log at the end. The two that needed code changes, SPEC-44 and SVC-08 (DEC-IMPL-1, DEC-IMPL-2), were implemented on 29 Nov 2026. The "Current implementation" paragraphs below describe the code at review time; each changed item has an "Implemented" note.
 
 > The identifiers SPEC-42 to SPEC-49 and SVC-08 are project issue-register identifiers. They are not clause numbers in v3.2. The clause and source-line references below point to the canonical v3.2 text and the code at the reviewed PR #2 head.
 
@@ -78,6 +78,8 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 - `DealFulfilmentService` opens a system-raised quantity dispute after a tolerance breach, sets the deal and commission-obligation holds, and—when B6 is enabled—posts a provisional `undisputed_minimum` determination.
 - `confirmQuantity()` posts the `mutual_agreement` determination once both parties confirm the same figure. It does not close the original dispute. The source comment records this as SPEC-44 / M6.
 - `openDisputeRow()` only creates an `open` dispute; M4 does not implement the M6 dispute-resolution workflow.
+
+**Implemented 29 Nov 2026 (DEC-IMPL-1, commit `4fce373`):** `closeByAgreement()` runs in the transaction that posts the `mutual_agreement` determination and closes only system-opened `quantity` disputes in `open`, `under_review` or `awaiting_party` (outcome `mutual_agreement`, rationale naming the determination, audit `dispute.closed_by_agreement`); a concurrent status change returns 409 `DISPUTE_CHANGED` and rolls back the whole confirmation. Holds are released (audit `deal.hold_released`) only when no other deal-affecting dispute is active, resolved in its appeal window or appealed. Migration `20261129100000_spec44_dispute_agreement`; v3.2 §11.18 row; tests in `m4-dealflow.test.ts` (closure, one-sided confirmation, repeated confirmation, other dispute keeps the hold, `under_review` closes, `determination_pending` untouched, stale determination).
 
 **Options and consequences**
 1. **Close the system-opened quantity dispute by recorded bilateral agreement.** Once both parties have confirmed the same quantity and the `mutual_agreement` determination has committed, close only the associated system-opened quantity dispute with a distinct audit reason/disposition. This is a consensual resolution, not an automated merits decision. The implementation must keep the deal on hold if any other deal-affecting dispute remains open.
@@ -222,6 +224,8 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 - The hourly `runEscalation()` refreshes eligibility (lines 227–250). Until the temporary reviewer has been granted the role and included in the eligible list, they cannot open the action.
 - `notifyEscalation()` currently emails all active Super Admins and Independent Reviewers (lines 278–285), including reviewers who may not be allowed to open that particular action.
 
+**Implemented 29 Nov 2026 (DEC-IMPL-2, commit `955e712`):** visibility unchanged (already least-privilege). `notifyEscalation()` now emails Super Admins and only the Independent Reviewers eligible for the action; the hourly refresh sends `admin_action_assigned` once to anyone newly recorded as eligible on an escalated or external-review action. v3.2 §5.7 step 2 note; tests in `maker-checker.test.ts` (conflicted reviewer neither emailed nor able to open; appointed reviewer 404 before refresh, notified once after, then sees the action).
+
 **Options and consequences**
 1. **Keep per-action visibility restricted to assigned/eligible reviewers.** Best matches §5.8. Notification recipients should be aligned with actual access, with an explicit notification when the appointed external reviewer becomes eligible. It avoids a notification that leads to a 404.
 2. **Allow any Independent Reviewer read-only access to all escalated and external-review actions, while keeping approval restricted to eligible approvers.** Reads the queue wording in §13.12 broadly, but is a deliberate exception to §5.8's “only records attached” restriction and exposes more action information to the reviewer population.
@@ -239,13 +243,13 @@ For each item, COSMY should record **Approve proposed default**, **Choose altern
 |---|---|---|---|---|---|
 | SPEC-42 | Dispatch versus reserved quantity | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Approval of "all pending COSMY decisions" (23 Nov), confirmed for SPEC-42–49 and SVC-08 on 28 Nov. Already implemented; no change |
 | SPEC-43 | Buyer-only or either-party initiation | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Buyer-initiated proposals for the pilot; recorded as a narrower reading of §4.3 step 2. Already implemented |
-| SPEC-44 | Closure of system-opened quantity dispute after mutual agreement | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Close only the system-opened quantity dispute, only after both parties confirm the same figure and the `mutual_agreement` determination is posted; distinct disposition and audit event; other disputes and holds unchanged. **Requires implementation** (tracked as DEC-IMPL-1) |
+| SPEC-44 | Closure of system-opened quantity dispute after mutual agreement | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Close only the system-opened quantity dispute, only after both parties confirm the same figure and the `mutual_agreement` determination is posted; distinct disposition and audit event; other disputes and holds unchanged. **Implemented 29 Nov 2026** (DEC-IMPL-1, `4fce373`) |
 | SPEC-45 | Explicit acceptance by proposer | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Already implemented |
 | SPEC-46 | Both-party amendment acceptance | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Already implemented |
 | SPEC-47 | Hash used in claim waiver | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Already implemented |
 | SPEC-48 | B6 provisional accrual | **Approved — proposed default (option 1, B6 = yes)** | Product owner for COSMY | 23–28 Nov 2026 | Setting seeded `true` stays; both branches stay tested. Already implemented |
 | SPEC-49 | Configurability of P-03 reminder days | **Approved — proposed default (option 1)** | Product owner for COSMY | 23–28 Nov 2026 | Days 2 and 5 fixed, day 7 versioned: recorded as a P-03-specific exception to the general §3.3 configurability rule. Already implemented |
-| SVC-08 | Independent Reviewer visibility / notifications | **Approved — proposed default (option 3)** | Product owner for COSMY | 23–28 Nov 2026 | Super Admin keeps the global queue; an Independent Reviewer sees an action only once attached as eligible. The approval of the proposed default is read as approving the **narrower notification** it describes (notify assigned/eligible reviewers when eligibility is recorded, not every reviewer). **Requires implementation** (tracked as DEC-IMPL-2) |
+| SVC-08 | Independent Reviewer visibility / notifications | **Approved — proposed default (option 3)** | Product owner for COSMY | 23–28 Nov 2026 | Super Admin keeps the global queue; an Independent Reviewer sees an action only once attached as eligible. The approval of the proposed default is read as approving the **narrower notification** it describes (notify assigned/eligible reviewers when eligibility is recorded, not every reviewer). **Implemented 29 Nov 2026** (DEC-IMPL-2, `955e712`) |
 
 ## Governance and implementation notes
 

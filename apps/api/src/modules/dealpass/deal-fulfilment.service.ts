@@ -172,7 +172,8 @@ export class DealFulfilmentService {
    * Each party's owner confirms a figure against the current determination. When both have confirmed the same figure on the same
    * current determination, a `mutual_agreement` determination supersedes it (§9.4; 409 STALE_DETERMINATION if another landed).
    * SPEC-44 (approved, DEC-IMPL-1): once the mutual determination is posted, the system-opened quantity dispute closes by recorded
-   * bilateral agreement (closeByAgreement). Party-raised disputes, other categories and disputes already in staff review are untouched.
+   * bilateral agreement (closeByAgreement), from open, under_review or awaiting_party (§11.18). Party-raised disputes, other categories
+   * and disputes in determination_pending or later are untouched.
    */
   async confirmQuantity(ctx: OrgContext, userId: string, id: string, input: { qty_kg: string; expected_determination_id?: string | null }, req: AppRequest) {
     return this.prisma.$transaction(async (tx) => {

@@ -229,6 +229,28 @@ describe('Fulfilment: dispatch, receipt, tolerance, quality, waiver, completion 
     // A stale expected determination is refused.
     expect((await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '970', expected_determination_id: rc.body.determination.determination_id })).body.error.code)
       .toBe('STALE_DETERMINATION');
+    // Idempotent: a repeated confirmation after the agreement neither posts another determination nor closes anything again.
+    const dets = await ctx.owner.dealQuantityDetermination.count({ where: { dealId: d.dealId } });
+    const q4 = await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '970' });
+    expect([q4.status, q4.body.agreed]).toEqual([200, false]);
+    expect(await ctx.owner.dealQuantityDetermination.count({ where: { dealId: d.dealId } })).toBe(dets);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'dispute.closed_by_agreement', resourceId: rc.body.dispute_id } })).toBe(1);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'deal.hold_released', resourceId: d.dealId } })).toBe(1);
+  });
+
+  it('SPEC-44: a system-opened quantity dispute already claimed by staff (under_review) also closes by agreement (§11.18)', async () => {
+    const d = await acceptedDeal(ctx, t);
+    await dispatch(ctx, t, d.dealId, '1000');
+    const rc = await receive(ctx, t, d.dealId, '950');
+    await ctx.owner.dispute.update({ where: { id: rc.body.dispute_id }, data: { status: 'under_review' } }); // fixture: M6 claim step
+    await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '955' }, S(t));
+    const q = await post(`/deals/${d.dealId}/quantity/confirm`, { qty_kg: '955' });
+    expect([q.body.agreed, q.body.closed_dispute_ids]).toEqual([true, [rc.body.dispute_id]]);
+    const closed = await ctx.owner.dispute.findUniqueOrThrow({ where: { id: rc.body.dispute_id } });
+    expect([closed.status, closed.outcome]).toEqual(['closed', 'mutual_agreement']);
+    const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { action: 'dispute.closed_by_agreement', resourceId: rc.body.dispute_id } });
+    expect(audit.before).toMatchObject({ status: 'under_review' });
+    expect((await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: d.dealId } })).disputeHold).toBe(false);
   });
 
   it('SPEC-44: closing the quantity dispute by agreement keeps the hold while another deal-affecting dispute is open', async () => {
