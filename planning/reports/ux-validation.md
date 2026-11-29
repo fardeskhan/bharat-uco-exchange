@@ -24,6 +24,32 @@ Every screen below runs against the real API. Where the reference shows somethin
 | 12 | Order tracking | `12-orders-list.jpg` | Orders list done; the order detail page with the timeline layout is Phase 3 |
 | 13 | Market rates & analytics | `13-market-rates.jpg` | Chart and state table from indicative prices; India map not built |
 
+## Phase 2 — role dashboards (browser, 29 Nov 2026)
+
+| Role | App screenshot | What the role sees (real API) |
+|---|---|---|
+| Aggregator owner | `07-aggregator-dashboard.jpg` | Full trading set; see screen 07 above |
+| Buyer owner / buyer staff | `08-buyer-dashboard.jpg`, `08-buyer-staff-dashboard.jpg` | Procurement KPIs (open proposals, active orders, in transit, received), indicative prices, pending actions (delivery to record), active order timeline. Staff navigation shows "Organization" (no team management); the API refuses owner actions independently |
+| Generator owner | `07b-generator-home.jpg` | Collections only: pickup KPIs and recent pickups; no trading navigation |
+| Collection agent | `07c-collection-agent-home.jpg` | "My Pickups" only; Inventory refused with an explanation |
+| COSMY staff | `16-admin-console.jpg` | Lands on the Admin Console (no organization); "COSMY staff" in the header |
+| Finance staff | — | No finance-staff account in the local data; its navigation (Commission & Billing only) is covered by `apps/web/test/dashboard-nav.test.ts` |
+
+## Phase 3 — platform screens
+
+| # | Reference | App screenshot | Functional check | Differences from the reference |
+|---|---|---|---|---|
+| 09 | Marketplace | `09-marketplace.jpg` | Live masked offers; grade, district, quantity and sort filters; "Propose" opens the DealPass proposal (POST /deals) | "Place Bid" is "Propose" (DealPass, G-04); seller shown as "Verified aggregator" until acceptance (B20). Local synthetic offers have no grade/quality, so those lines are empty here |
+| 11 | Bid & offer details | `11-listing-offers-received.jpg` | Listing detail with "Offers received" from the real negotiating DealPass on that offer (UX-B3 `current_terms`), best price marked; Review & accept / Negotiate open the DealPass | Acceptance happens on the DealPass page with the version hash (§9.1), not in one click |
+| 12 | Order tracking & timeline | `12-order-detail.jpg` | Dated timeline from the DealPass status dates; order details from the version in force; shortcuts to documents, contact and settlement | No transit percentage (G-07); the three fixed badges of §9.2 rule 6 are kept below |
+| 13 | Market rates | `13-market-rates.jpg` | See above | Indicative, not verified (G-06); no India map |
+| 14 | Document centre | `14-document-centre.jpg` | The org's KYC documents with signed, logged downloads; exports tab (UCO disposal register for generators) | Deal and collection evidence stays on each DealPass / pickup |
+| 15 | Membership & billing | `15-commission-billing.jpg` | Commission obligations (commission:read) with accrued and balance totals | No membership plan (G-02); invoices and payments arrive with M5 |
+| 16 | Admin console | `16-admin-console.jpg`, `16-admin-kyc-review.jpg` | KPI row from staff APIs ("—" where the role may not read), KYC queue showing the business submitted through `/onboarding`, review with logged document views and the checklist decision | Same staff functions as before (approvals, dispatch queue, lots, fraud flags) |
+| 17 | Account settings | — | Profile, two-factor, sessions, businesses (built 28 Nov) | Name/email changes not available in the pilot |
+
+Defects found and fixed in this round: list separators rendered dark (Tailwind v4 default border colour); COSMY staff were sent to business onboarding by the no-organization redirect (they now land on the console).
+
 ## Still to do
 
-Phase 2: buyer, generator and collection-agent dashboards checked per role in the browser. Phase 3: marketplace cards (09), offer/proposal detail (11), order detail (12), document centre (14), billing (15, commission obligations), admin console (16), settings polish (17), and inventory, collections and organization pages in full. Tablet captures for every screen.
+Full restyles of the Inventory, Collections and Organization pages (they use the new tokens but keep their earlier layouts); tablet captures for every screen; a finance-staff browser check once such an account exists.
