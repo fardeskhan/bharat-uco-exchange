@@ -95,6 +95,12 @@ describe('UX-B2: open proposals per own offer', () => {
     expect(p.status).toBe(201);
     const after = await http(ctx).get(`${API}/offers`).set(S(t));
     expect(after.body.find((o: { id: string }) => o.id === offerId).open_proposals).toBe(1);
+    // UX-B3: the deals list carries the current version's terms, from each side's point of view.
+    const sellerRow = (await http(ctx).get(`${API}/deals`).set(S(t))).body.find((d: { id: string }) => d.id === p.body.deal_id);
+    expect(sellerRow.offer_id).toBe(offerId);
+    expect(sellerRow.current_terms).toMatchObject({ version_no: 1, qty_kg: '200.000', price_paise_per_kg: '6000', proposed_by: 'counterparty' });
+    const buyerRow = (await http(ctx).get(`${API}/deals`).set(B(t))).body.find((d: { id: string }) => d.id === p.body.deal_id);
+    expect(buyerRow.current_terms.proposed_by).toBe('you');
     // The buyer's owner holds offer:manage on the buyer org, but GET /offers lists only the caller org's own offers.
     const asBuyer = await http(ctx).get(`${API}/offers`).set(B(t));
     expect(asBuyer.status).toBe(200);

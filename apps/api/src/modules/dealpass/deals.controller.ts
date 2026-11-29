@@ -83,7 +83,15 @@ export class DealsController {
   async list(@Org() org: OrgContext, @Query('status') status?: string) {
     const rows = await this.prisma.dealPass.findMany({ where: { OR: [{ buyerOrgId: org.orgId }, { sellerOrgId: org.orgId }],
       ...(status ? { status } : {}) }, orderBy: { createdAt: 'desc' }, take: 200 });
-    return rows.map((d) => ({ ...viewDeal(d), my_side: d.buyerOrgId === org.orgId ? 'buyer' : 'seller' }));
+    // UX-B3: the current version's terms, so lists can show quantity and price without one request per deal.
+    const ids = rows.map((d) => d.currentVersionId).filter((v): v is string => Boolean(v));
+    const versions = new Map((await this.prisma.dealVersion.findMany({ where: { id: { in: ids } } })).map((v) => [v.id, v]));
+    return rows.map((d) => {
+      const v = d.currentVersionId ? versions.get(d.currentVersionId) : undefined;
+      return { ...viewDeal(d), my_side: d.buyerOrgId === org.orgId ? 'buyer' : 'seller',
+        current_terms: v ? { version_no: v.versionNo, qty_kg: v.qtyKg.toFixed(3), price_paise_per_kg: v.pricePaisePerKg.toString(),
+          proposed_by: v.proposedByOrgId === org.orgId ? 'you' : 'counterparty', expires_at: v.expiresAt } : null };
+    });
   }
 
   @Get(':id') @OrgPermission('deal:propose')
