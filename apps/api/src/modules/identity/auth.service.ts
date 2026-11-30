@@ -12,6 +12,7 @@ import { PrismaService } from '../../platform/prisma.service';
 import { AppRequest, clientIp } from '../../platform/request';
 import { ACCESS_TOKEN_TTL_SECONDS, TokenService } from '../../platform/token.service';
 import { MfaService } from './mfa.service';
+import { OtpService } from './otp.service';
 
 export const REFRESH_COOKIE = 'ucoex_rt';
 export const CSRF_COOKIE = 'ucoex_csrf';
@@ -43,7 +44,53 @@ export class AuthService {
     private readonly mail: MailService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly mfa: MfaService,
+    private readonly otp: OtpService,
   ) {}
+
+  // ───────── Mobile OTP sign-in (P1 brought forward; TM-I4, TM-T11) ─────────
+
+  /**
+   * Who may receive a sign-in code: an account whose mobile number is verified, that password sign-in would also admit (not
+   * suspended, closed or inside a lockout), and that is not COSMY Group staff (staff sign in with password + TOTP only).
+   */
+  private async otpLoginEligible(user: { id: string; status: string; lockedUntil: Date | null; mobileE164: string | null;
+    mobileVerifiedAt: Date | null } | null, now: Date): Promise<boolean> {
+    if (!user || !user.mobileE164 || !user.mobileVerifiedAt) return false;
+    if (user.status === 'suspended' || user.status === 'closed') return false;
+    if (user.lockedUntil && user.lockedUntil > now) return false;
+    return !(await this.isStaff(user.id));
+  }
+
+  /** POST /auth/otp/request: same answer for every well-formed number; a code is sent only to an eligible account. */
+  async requestLoginOtp(mobile: string, captchaToken: string | undefined, req: AppRequest) {
+    const user = await this.prisma.user.findFirst({ where: { mobileE164: mobile, mobileVerifiedAt: { not: null } } });
+    const eligible = await this.otpLoginEligible(user, new Date());
+    const r = await this.otp.request('login', mobile, eligible && user ? { userId: user.id } : null, captchaToken, req);
+    return { challenge_id: r.challenge_id, expires_in_s: r.expires_in_s, resend_after_s: r.resend_after_s };
+  }
+
+  /** POST /auth/otp/verify: a correct code starts the same session as a password sign-in (participants never need TOTP). */
+  async loginWithOtp(challengeId: string, code: string, req: AppRequest, res: Response): Promise<TokenResponse> {
+    const c = await this.otp.verify('login', challengeId, code, req);
+    const now = new Date();
+    const user = await this.prisma.user.findUnique({ where: { id: c.userId } });
+    // Re-check at sign-in time: the account may have been suspended, become staff, or changed its number since the code went out.
+    if (!user || !(await this.otpLoginEligible(user, now)) || this.otp.mobileHash(user.mobileE164!) !== c.mobileHash) {
+      await this.audit.write(this.prisma, { action: 'user.login_otp_refused', resourceType: 'user', resourceId: c.userId, actorUserId: c.userId,
+        reason: 'not eligible at verification' }, req);
+      throw new AppError(400, 'INVALID_OTP', 'The code is incorrect or has expired. Request a new code if needed.');
+    }
+    if (user.status === 'locked') {
+      // §11.1 locked → active when the backoff has expired (the same transition as password sign-in).
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: user.id }, data: { status: 'active', lockedUntil: null } });
+        await this.audit.write(tx, { action: 'user.unlocked', resourceType: 'user', resourceId: user.id, actorUserId: user.id,
+          before: { status: 'locked' }, after: { status: 'active' }, reason: 'backoff expired' }, req);
+      });
+    }
+    await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: now } });
+    return this.startSession(user.id, false, null, req, res, 'user.login_otp');
+  }
 
   // ───────── Registration and email verification ─────────
 

@@ -95,3 +95,25 @@ Approved with the proposed default of each item by the product owner on behalf o
 | SPEC-48 | B6 = yes (`provisional_accrual_on_quantity_dispute` = true) | Implemented |
 | SPEC-49 | P-03 reminders fixed on days 2 and 5; case day versioned (P-03 exception to §3.3) | Implemented |
 | SVC-08 | Least privilege: Super Admin global queue; Independent Reviewers see actions only once eligible; escalation notifications to eligible reviewers | **Implemented (DEC-IMPL-2, 29 Nov 2026)**: visibility was already least-privilege; `admin-actions.service.ts` `notifyEscalation` (Super Admins + eligible reviewers) and `notifyAssigned` (newly eligible reviewers on escalated / external-review actions); v3.2 §5.7; tests in `maker-checker.test.ts` |
+
+## 7. Mobile OTP sign-in brought forward from P1 (DEC-OTP-1)
+
+**Status: pending formal COSMY Group approval.** Instructed by the product owner on 1 December 2026, with the sub-decisions below chosen by the product owner in the session. The code is implemented and tested. It is not an approved change to the v3.2 baseline until COSMY Group's decision owner signs it.
+
+| ID | Decision | Spec reference | Status |
+|---|---|---|---|
+| DEC-OTP-1 | Bring mobile number + OTP sign-in and mobile-number verification forward from P1 into the current build | v3.2 §3 item 6 ("Mobile OTP needs TRAI DLT sender registration, so it's P1"), TM-I4, §18 Auth row | **Pending formal COSMY Group approval** |
+| DEC-OTP-2 | SMS provider: MSG91 (Flow API, DLT-approved template) | TM-T11; B23 / CORP-04 (provider verification) | Pending formal approval; provider not yet verified under CORP-04 |
+| DEC-OTP-3 | CAPTCHA after 2 OTP requests per number or IP: Cloudflare Turnstile; without a configured secret, requests past the threshold are refused (fail closed) | TM-T11 | Pending formal approval |
+| DEC-OTP-4 | COSMY Group staff cannot use OTP sign-in; staff keep password + TOTP | §5, §16.5 | Pending formal approval |
+
+Operational blockers before real use:
+- COSMY Group DLT entity, sender ID and approved OTP template;
+- MSG91 account and keys;
+- Turnstile keys;
+- a verified real delivery on staging;
+- counsel review of the SMS wording;
+- CORP-04 verification of MSG91;
+- gate G1 before any real participant data.
+
+Configuration and steps: `docs/deployment/environment.md` §3a. Code: `apps/api/src/modules/identity/otp.service.ts`, migration `20261201100000_mobile_otp`, tests `apps/api/test/otp.test.ts`.

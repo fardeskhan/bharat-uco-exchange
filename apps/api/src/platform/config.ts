@@ -27,6 +27,24 @@ const schema = z.object({
   MAIL_REPLY_TO: z.string().optional().default(''),
   RESEND_API_KEY: z.string().optional().default(''),
   RESEND_API_URL: z.string().url().default('https://api.resend.com'),
+  // Mobile OTP (P1 brought forward; TM-I4, TM-T11). "capture": codes are kept in memory (local and tests only; elsewhere the
+  // OTP endpoints answer 503 because nothing would be delivered). "msg91": SMS through MSG91's Flow API with a DLT-approved
+  // template. Credentials stay on the API.
+  SMS_MODE: z.enum(['capture', 'msg91']).default('capture'),
+  MSG91_AUTH_KEY: z.string().optional().default(''),
+  MSG91_TEMPLATE_ID: z.string().optional().default(''),
+  MSG91_OTP_VAR: z.string().regex(/^[A-Za-z0-9_]{1,30}$/).default('otp'),
+  MSG91_API_URL: z.string().url().default('https://control.msg91.com/api/v5/flow'),
+  OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
+  OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+  OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(30).max(600).default(60),
+  OTP_MAX_PER_NUMBER_PER_HOUR: z.coerce.number().int().min(1).max(20).default(5),
+  OTP_MAX_PER_NUMBER_PER_DAY: z.coerce.number().int().min(1).max(50).default(10),
+  OTP_MAX_PER_IP_PER_HOUR: z.coerce.number().int().min(1).max(200).default(20),
+  OTP_CAPTCHA_AFTER: z.coerce.number().int().min(0).max(10).default(2), // TM-T11: CAPTCHA after 2 attempts
+  // Cloudflare Turnstile (TM-T11 CAPTCHA). Without the secret, requests past OTP_CAPTCHA_AFTER are refused (fail closed).
+  TURNSTILE_SECRET_KEY: z.string().optional().default(''),
+  TURNSTILE_VERIFY_URL: z.string().url().default('https://challenges.cloudflare.com/turnstile/v0/siteverify'),
   // Private object storage (S3 API). Local: SeaweedFS in Docker. Production: the provider's Mumbai storage (B23, CORP-04).
   S3_ENDPOINT: z.string().default('http://localhost:58333'),
   S3_REGION: z.string().default('ap-south-1'),
@@ -82,6 +100,17 @@ export function loadConfig(overrides: Partial<Record<keyof AppConfig, string>> =
     if (parsed.data.APP_ENV !== 'test' && !parsed.data.RESEND_API_URL.startsWith('https://')) {
       throw new Error('Invalid configuration: RESEND_API_URL must use https outside tests');
     }
+  }
+  if (parsed.data.SMS_MODE === 'msg91') {
+    if (parsed.data.MSG91_AUTH_KEY.length < 10 || !/^[A-Za-z0-9]{10,40}$/.test(parsed.data.MSG91_TEMPLATE_ID)) {
+      throw new Error('Invalid configuration: SMS_MODE=msg91 requires MSG91_AUTH_KEY and MSG91_TEMPLATE_ID (a DLT-approved OTP template)');
+    }
+    if (parsed.data.APP_ENV !== 'test' && !parsed.data.MSG91_API_URL.startsWith('https://')) {
+      throw new Error('Invalid configuration: MSG91_API_URL must use https outside tests');
+    }
+  }
+  if (parsed.data.APP_ENV !== 'test' && !parsed.data.TURNSTILE_VERIFY_URL.startsWith('https://')) {
+    throw new Error('Invalid configuration: TURNSTILE_VERIFY_URL must use https outside tests');
   }
   if (parsed.data.APP_ENV === 'staging' && parsed.data.ENFORCE_COUNSEL_CONFIRMATION !== 'true') {
     throw new Error('Invalid configuration: staging must enforce counsel-confirmed checklists (ENFORCE_COUNSEL_CONFIRMATION=true)');

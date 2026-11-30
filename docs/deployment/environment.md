@@ -31,6 +31,15 @@ Status, 30 November 2026: this describes the **staging** deployment with **synth
 | `MAIL_REPLY_TO` | no | no | Optional reply-to address |
 | `RESEND_API_KEY` | **yes** | with `resend` | Resend API key with "sending access" only. Only on the API and worker; never in the web app |
 | `RESEND_API_URL` | no | no | Defaults to `https://api.resend.com`; must be https outside tests |
+| `SMS_MODE` | no | yes | `capture` (local and test only; elsewhere the OTP endpoints answer 503 SMS_UNAVAILABLE) or `msg91` |
+| `MSG91_AUTH_KEY` | **yes** | with `msg91` | MSG91 auth key. Only on the API |
+| `MSG91_TEMPLATE_ID` | no | with `msg91` | MSG91 Flow template id of the **DLT-approved** OTP template (the sender id is attached to it in MSG91) |
+| `MSG91_OTP_VAR` | no | no (`otp`) | The variable name the template uses for the code |
+| `MSG91_API_URL` | no | no | Defaults to `https://control.msg91.com/api/v5/flow`; https outside tests |
+| `OTP_TTL_SECONDS`, `OTP_MAX_ATTEMPTS`, `OTP_RESEND_COOLDOWN_SECONDS` | no | no (300, 5, 60) | Code lifetime (60–900 s), tries per code (1–10), wait between requests |
+| `OTP_MAX_PER_NUMBER_PER_HOUR`, `OTP_MAX_PER_NUMBER_PER_DAY`, `OTP_MAX_PER_IP_PER_HOUR`, `OTP_CAPTCHA_AFTER` | no | no (5, 10, 20, 2) | Abuse limits (TM-T11). Do not raise them to work around testing |
+| `TURNSTILE_SECRET_KEY` | **yes** | for OTP beyond the CAPTCHA threshold | Cloudflare Turnstile secret. Without it, OTP requests past `OTP_CAPTCHA_AFTER` are refused |
+| `TURNSTILE_VERIFY_URL` | no | no | Defaults to Cloudflare's siteverify endpoint |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET_PREFIX`, `S3_FORCE_PATH_STYLE` | no | yes | Private object storage (Supabase S3-compatible endpoint on staging). Buckets must be private |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | **yes** | yes | Storage credentials (Supabase S3 access keys) |
 | `RATE_LIMIT_AUTH_PER_MIN`, `RATE_LIMIT_USER_PER_MIN` | no | no (10, 300) | Rate limits. Do not raise them to work around a test |
@@ -39,6 +48,7 @@ Status, 30 November 2026: this describes the **staging** deployment with **synth
 
 | Variable | Secret | Purpose |
 |---|---|---|
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | no (public by design) | Cloudflare Turnstile site key for the security check on mobile sign-in. Without it the check cannot be shown, and users past the threshold are told to use email and password |
 | `NEXT_PUBLIC_API_URL` | no (public by design) | The API base URL including `/api/v1`, e.g. `https://bharat-uco-exchange-api-staging.onrender.com/api/v1`. Inlined at build time, so change it and rebuild. Without it, a deployed page refuses to call any API (it no longer falls back to localhost) |
 
 Only `NEXT_PUBLIC_*` values reach the browser. Never put a database URL, key or secret into a `NEXT_PUBLIC_` variable.
@@ -71,6 +81,47 @@ SELECT type, status, count(*) FROM notifications WHERE created_at > now() - inte
 ```
 
 Resend processes e-mail addresses outside India, so it is a sub-processor that needs CORP-04-style verification before any real participant data.
+
+## 3a. Mobile OTP sign-in (MSG91 and Cloudflare Turnstile)
+
+Mobile OTP is a v3.2 P1 item, brought forward by the product owner on 1 December 2026. Indian SMS is regulated by TRAI, so nothing reaches Indian numbers until all of the following exist.
+
+**Account and registration needed**
+1. **DLT registration:** COSMY Group registers as the principal entity on a DLT portal (Jio, Vodafone Idea, Airtel, BSNL and others). It then registers:
+   - a **sender ID** (header), for example `BHRUCO`;
+   - a **content template** in the **Service Implicit** or **OTP** category, with a variable for the code, for example: "{#var#} is your Bharat UCO Exchange sign-in code. It expires in 5 minutes. Do not share it. - COSMY Group".
+
+   Approval typically takes days.
+2. **MSG91 account:** add the DLT entity ID, sender ID and approved template. Create a Flow template linked to them, using the variable `##otp##` or whatever name you set in `MSG91_OTP_VAR`.
+3. **API credentials:** create an MSG91 auth key, then set on Render (API and worker):
+   - `SMS_MODE=msg91`
+   - `MSG91_AUTH_KEY`
+   - `MSG91_TEMPLATE_ID`
+4. **Cloudflare Turnstile:** create a widget for the web domain. Put the site key in Vercel (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`, then rebuild) and the secret in Render (`TURNSTILE_SECRET_KEY`). The Turnstile free plan covers this use.
+
+**Cost:**
+- MSG91 charges per SMS. Rates depend on the plan and volume, so check the current price list.
+- DLT registration itself has a small one-time fee on some operator portals.
+- Every request is capped per number (5 per hour, 10 per day) and per IP (20 per hour) to limit spend and SMS-pumping abuse (TM-T11).
+
+**Data region:** MSG91 is an Indian provider. It still processes phone numbers, so it needs provider verification like any sub-processor (CORP-04) before real participant data is used.
+
+**How it works:**
+- **Requests:**
+  - A request for any well-formed `+91` number gets the same 202 answer.
+  - A code is sent only to an account whose mobile number is verified. That account must not be suspended, closed or locked, and must not be COSMY Group staff.
+  - The code is 6 digits, valid for 5 minutes, and allows 5 tries.
+  - A new request replaces the previous code. There is a 60-second cooldown between requests.
+  - After 2 requests in an hour for a number or an IP, a Turnstile check is required.
+- **Storage:** only an HMAC of the code is stored, in `otp_challenges`.
+- **Delivery status:** "sent" means MSG91 accepted the request (its request id is stored), not that the handset received it.
+- **Sessions:** a successful code starts the same session as a password sign-in.
+- **Getting a verified number:** users verify a number in Settings → Security, using the same code flow.
+
+**Before real users:**
+- Verify delivery end to end on staging with a real DLT template and a COSMY Group phone.
+- Check the MSG91 delivery reports.
+- Confirm the template wording with counsel.
 
 ## 4. Database migrations (Supabase staging)
 

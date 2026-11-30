@@ -55,6 +55,9 @@ import { IdempotencyInterceptor } from './platform/idempotency.interceptor';
 import { JobsService } from './platform/jobs.service';
 import { MailService } from './platform/mail.service';
 import { HealthController } from './platform/health.controller';
+import { SmsService } from './platform/sms.service';
+import { CaptchaService } from './platform/captcha.service';
+import { OtpService } from './modules/identity/otp.service';
 import { PrismaService } from './platform/prisma.service';
 import { RateLimitService } from './platform/rate-limit.service';
 import { TokenService } from './platform/token.service';
@@ -79,6 +82,9 @@ export class AppModule {
         CryptoService,
         AuditService,
         MailService,
+        SmsService,
+        CaptchaService,
+        OtpService,
         RateLimitService,
         TokenService,
         JobsService,

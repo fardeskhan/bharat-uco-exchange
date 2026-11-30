@@ -15,6 +15,8 @@ export interface Me {
   email: string;
   status: string;
   email_verified: boolean;
+  mobile?: string | null;
+  mobile_verified?: boolean;
   mfa_enabled?: boolean;
   session_mfa_verified?: boolean;
   platform_roles: string[];

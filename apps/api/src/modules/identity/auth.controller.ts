@@ -24,6 +24,10 @@ const StepUpBody = z.object({ password: z.string().min(1).max(200), totp_code: z
 const MfaEnableBody = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();
 const ForgotBody = z.object({ email: zEmail }).strict();
 const ResetBody = z.object({ token: z.string().min(10).max(200), password: zPassword }).strict();
+// Mobile OTP: India-only numbers (+91, TM-T11); the Turnstile token is needed only past the CAPTCHA threshold.
+export const OtpRequestBody = z.object({ mobile: zMobile, captcha_token: z.string().min(1).max(2048).optional() }).strict();
+export const OtpVerifyBody = z.object({ challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/, 'The code has 6 digits') }).strict();
+const GENERIC_OTP = 'If this number belongs to an account with a verified mobile number, we have sent it a sign-in code.';
 
 const GENERIC_REGISTER = { message: 'If this email can be used, we have sent a verification link to it.' };
 
@@ -97,6 +101,20 @@ export class AuthController {
     const b = parseBody(ResetBody, body);
     await this.auth.resetPassword(b.token, b.password, req);
     return { status: 'password_changed' };
+  }
+
+  /** Mobile OTP sign-in, step 1. The answer is the same for every well-formed number (no enumeration). */
+  @Public() @RateLimit('auth') @Post('otp/request') @HttpCode(202)
+  async otpRequest(@Body() body: unknown, @Req() req: AppRequest) {
+    const b = parseBody(OtpRequestBody, body);
+    return { message: GENERIC_OTP, ...(await this.auth.requestLoginOtp(b.mobile, b.captcha_token, req)) };
+  }
+
+  /** Mobile OTP sign-in, step 2: the same session and refresh cookie as a password sign-in. */
+  @Public() @RateLimit('auth') @Post('otp/verify') @HttpCode(200)
+  async otpVerify(@Body() body: unknown, @Req() req: AppRequest, @Res({ passthrough: true }) res: Response) {
+    const b = parseBody(OtpVerifyBody, body);
+    return this.auth.loginWithOtp(b.challenge_id, b.code, req, res);
   }
 
   @Public() @Get('health') health() {

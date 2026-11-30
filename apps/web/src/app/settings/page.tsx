@@ -10,7 +10,9 @@ import { useAction } from '@/lib/use-action';
 import { useLoad } from '@/lib/use-load';
 import { orgHref } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
+import { MobileOtpFlow } from '@/components/mobile-otp';
 import { Alerts } from '@/components/ui';
+import { formatIndianMobile } from '@/lib/mobile';
 
 // Account settings (reference screen 17): profile, security (two-factor, sessions), businesses. Business profile, team
 // members and documents of an organization stay on the organization page (owner-only actions, org:manage).
@@ -33,6 +35,8 @@ function Settings() {
   const { busy, error, notice, run } = useAction(session.reload);
   const [mfa, setMfa] = useState<{ secret: string } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [changingMobile, setChangingMobile] = useState(false);
+  const [mobileFlowKey, setMobileFlowKey] = useState(0);
   const sessionsL = useCallback(() => api<SessionRow[]>('/me/sessions'), []);
   const sessions = useLoad(tab === 'security' ? sessionsL : null);
 
@@ -93,6 +97,27 @@ function Settings() {
             </section>)}
           {tab === 'security' && (
             <>
+              <section className="card space-y-3" aria-labelledby="mobile-title">
+                <h2 className="panel-title" id="mobile-title">Mobile number</h2>
+                {me.mobile && me.mobile_verified && !changingMobile ? (
+                  <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <span className="font-semibold">{formatIndianMobile(me.mobile)}</span><span className="badge badge-green">Verified</span>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setChangingMobile(true)}>Change number</button>
+                    <p className="w-full muted">{me.platform_roles.length > 0
+                      ? 'COSMY Group staff sign in with a password and authenticator code; mobile sign-in is not available for staff accounts.'
+                      : 'You can sign in with a one-time code sent to this number.'}</p>
+                  </div>
+                ) : (
+                  <div className="max-w-[420px] space-y-3">
+                    <p className="text-sm muted">{me.mobile && !me.mobile_verified
+                      ? `${formatIndianMobile(me.mobile)} is not verified yet. Verify it with a one-time SMS code.`
+                      : 'Add an Indian mobile number and verify it with a one-time SMS code. A verified number lets you sign in with a code.'}</p>
+                    <MobileOtpFlow<{ mobile: string }> key={mobileFlowKey} requestPath="/me/mobile/request" verifyPath="/me/mobile/verify"
+                      submitLabel="Verify number" initialMobile={me.mobile ?? ''}
+                      onVerified={async () => { setChangingMobile(false); setMobileFlowKey((k) => k + 1); await session.reload(); }} />
+                    {changingMobile && <button type="button" className="text-sm underline" onClick={() => setChangingMobile(false)}>Keep the current number</button>}
+                  </div>)}
+              </section>
               <section className="card space-y-3">
                 <h2 className="panel-title">Two-factor authentication</h2>
                 {recoveryCodes && (
