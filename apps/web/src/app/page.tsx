@@ -1,13 +1,13 @@
 import Link from 'next/link';
 import { HeaderNav } from '@/components/header-nav';
-import { CosmyLogo, Icon, IconName } from '@/components/icons';
+import { BrandLogo, Icon, IconName } from '@/components/icons';
 
 // Public landing page (reference screen 01). Claims are limited to what the platform does: verified participants,
 // negotiated DealPasses, quality and compliance records, order tracking by status, and offline settlement records
 // (COSMY never holds or routes settlement money). See planning/ui-redesign-plan.md §4 (G-03, G-04, G-07).
 
 const TRUST: { icon: IconName; title: string; text: string }[] = [
-  { icon: 'shield', title: 'Verified Businesses', text: 'Every aggregator and buyer is checked by COSMY before trading.' },
+  { icon: 'shield', title: 'Verified Businesses', text: 'Every aggregator and buyer is checked by COSMY Group before trading.' },
   { icon: 'handshake', title: 'Negotiated DealPasses', text: 'Propose, counter and accept the same version and hash.' },
   { icon: 'check', title: 'Quality & Compliance', text: 'Quality terms, evidence and audit trail on every deal.' },
   { icon: 'truck', title: 'Order Tracking', text: 'Dispatch, receipt and final quantity, step by step.' },
@@ -54,7 +54,7 @@ export default function Home() {
           <Hero />
           <div className="relative z-10 flex flex-col">
             <header className="flex items-center justify-between gap-4 px-5 py-4 md:px-8">
-              <Link href="/" aria-label="COSMY home"><CosmyLogo dark /></Link>
+              <Link href="/" aria-label="Bharat UCO Exchange home"><BrandLogo dark /></Link>
               <nav className="hidden items-center gap-6 text-sm font-medium lg:flex" aria-label="Site">
                 {NAV.map(([t, h]) => <a key={t} href={h} className="opacity-90 hover:opacity-100">{t}</a>)}
               </nav>
@@ -81,10 +81,10 @@ export default function Home() {
         </section>
 
         <section id="how-it-works" className="py-16">
-          <h2 className="text-center text-[28px] font-bold">How COSMY works</h2>
+          <h2 className="text-center text-[28px] font-bold">How Bharat UCO Exchange works</h2>
           <p className="mx-auto mt-2 max-w-2xl text-center muted">Collected oil is confirmed by both sides, stock stays traceable to its source, and every trade is a versioned DealPass.</p>
           <ol className="mt-10 grid gap-5 md:grid-cols-4">
-            {[['Register & verify', 'Create your account, add business details and upload KYC documents for COSMY review.'],
+            {[['Register & verify', 'Create your account, add business details and upload KYC documents for COSMY Group review.'],
               ['Collect or list', 'Generators request pickups; aggregators confirm collections into lots and list available UCO.'],
               ['Negotiate a DealPass', 'Buyers propose; both owners accept the same version and hash. Contacts are shared only then.'],
               ['Deliver & settle', 'Dispatch and receipt with evidence, final quantity, then settlement directly between the parties.']]
@@ -108,7 +108,7 @@ export default function Home() {
         </section>
       </div>
       <footer className="border-t bg-white py-6 text-center text-xs muted" style={{ borderColor: 'var(--border)' }}>
-        Pilot environment. Synthetic data only until COSMY signs gate G1. Payments for oil happen directly between buyer and seller; COSMY does not process or hold these funds.
+        Pilot environment. Synthetic data only until COSMY Group signs gate G1. Payments for oil happen directly between buyer and seller; COSMY Group does not process or hold these funds.
       </footer>
     </div>
   );

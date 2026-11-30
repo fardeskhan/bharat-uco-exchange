@@ -18,8 +18,8 @@ export const COLLECTION_STATUS: Record<string, string> = {
 
 export const LOT_STATUS: Record<string, string> = { active: 'Active', quarantined: 'Quarantined', depleted: 'Depleted', closed: 'Closed' };
 
-export const VERIFICATION_STATUS: Record<string, string> = { draft: 'Draft — not yet submitted', pending_review: 'Submitted — COSMY is reviewing',
-  info_requested: 'COSMY asked for more information', verified: 'Verified by COSMY', rejected: 'Rejected', expired: 'Expired — a document lapsed',
+export const VERIFICATION_STATUS: Record<string, string> = { draft: 'Draft — not yet submitted', pending_review: 'Submitted — COSMY Group is reviewing',
+  info_requested: 'COSMY Group asked for more information', verified: 'Verified by COSMY Group', rejected: 'Rejected', expired: 'Expired — a document lapsed',
   revoked: 'Verification revoked' };
 
 export const APPLICATION_STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Submitted', under_review: 'Under review',

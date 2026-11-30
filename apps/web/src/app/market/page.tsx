@@ -26,7 +26,7 @@ function Market() {
   return (
     <div>
       <div className="mb-6"><h1 className="text-[26px] font-bold">UCO Market Rates (India)</h1>
-        <p className="mt-1 text-[15px] muted">Indicative prices from offers published on COSMY. Not a verified market rate.</p></div>
+        <p className="mt-1 text-[15px] muted">Indicative prices from offers published on Bharat UCO Exchange. Not a verified market rate.</p></div>
       <OrgGate loading={loading} error={session.error} org={org} empty="Price information is for verified buyers and aggregators.">
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
           <section className="card">

@@ -173,7 +173,7 @@ function Listings() {
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div><h1 className="text-[26px] font-bold">My Listings</h1><p className="mt-1 text-[15px] muted">Your UCO offers on the COSMY marketplace</p></div>
+        <div><h1 className="text-[26px] font-bold">My Listings</h1><p className="mt-1 text-[15px] muted">Your UCO offers on the Bharat UCO Exchange marketplace</p></div>
         {mayOffer && !creating && <button className="btn h-10 px-5" onClick={() => setParam('new', '1')}><Icon name="plus" size={18} />List UCO</button>}
       </div>
       <OrgGate loading={loading} error={session.error} org={org} empty="Listings are for owners and staff of verified aggregators.">

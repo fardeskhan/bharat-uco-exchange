@@ -88,7 +88,7 @@ function Settings() {
                 <div><dt className="label">Email</dt><dd className="input flex items-center bg-slate-50">{me.email}
                   {me.email_verified ? <span className="badge badge-green ml-auto">Verified</span> : <span className="badge badge-amber ml-auto">Not verified</span>}</dd></div>
               </dl>
-              {me.platform_roles.length > 0 && <p className="text-sm">COSMY staff roles: {me.platform_roles.join(', ')} · <Link className="underline" href="/admin">Open COSMY console</Link></p>}
+              {me.platform_roles.length > 0 && <p className="text-sm">COSMY Group staff roles: {me.platform_roles.join(', ')} · <Link className="underline" href="/admin">Open COSMY Group console</Link></p>}
               <p className="text-xs muted">Name and email changes are not available in the pilot.</p>
             </section>)}
           {tab === 'security' && (
@@ -111,7 +111,7 @@ function Settings() {
                   <button className="btn" disabled={busy} onClick={() => void run('mfa-setup',
                     async () => setMfa(await api<{ secret: string }>('/auth/mfa/setup', { method: 'POST' })), 'Add the key below to your authenticator app.')}>
                     Set up an authenticator app</button>)}
-                {!me.mfa_enabled && me.platform_roles.length > 0 && <p className="text-sm">COSMY staff must use two-factor authentication.</p>}
+                {!me.mfa_enabled && me.platform_roles.length > 0 && <p className="text-sm">COSMY Group staff must use two-factor authentication.</p>}
               </section>
               <section className="card card-flush">
                 <h2 className="panel-title p-5 pb-3">Active sessions</h2>
@@ -158,7 +158,7 @@ function Settings() {
                   <div><label className="label" htmlFor="district">District / City</label><input className="input" id="district" name="district" defaultValue="Chhatrapati Sambhajinagar" /></div>
                   <div><label className="label" htmlFor="pincode">Pincode</label><input className="input" id="pincode" name="pincode" pattern="[1-9][0-9]{5}" /></div>
                   <div className="flex items-end"><button className="btn btn-block" disabled={busy}>{busy ? 'Working…' : 'Continue'} <Icon name="arrowRight" size={17} /></button></div>
-                  <p className="text-xs muted sm:col-span-2">COSMY verification confirms that COSMY checked your documents. It is not a government licence.</p>
+                  <p className="text-xs muted sm:col-span-2">COSMY Group verification confirms that COSMY Group checked your documents. It is not a government licence.</p>
                 </form>) : <p className="card error">Verify your email address before you can register a business.</p>}
             </>)}
         </div>

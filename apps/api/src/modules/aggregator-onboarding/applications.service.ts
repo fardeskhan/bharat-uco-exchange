@@ -112,7 +112,7 @@ export class ApplicationsService {
       if (org.verificationStatus !== 'verified') throw Errors.business('ORG_NOT_VERIFIED', 'The organization must be verified before applying.');
       if (org.status !== 'active') throw Errors.business('ORG_NOT_ACTIVE', 'This organization is not active.');
       const blocked = await tx.aggregatorApplication.findFirst({ where: { orgId: ctx.orgId, reapplyBlocked: true } });
-      if (blocked) throw Errors.business('REAPPLY_BLOCKED', 'A previous application was rejected for fraud. Reapplication needs a COSMY clearance.');
+      if (blocked) throw Errors.business('REAPPLY_BLOCKED', 'A previous application was rejected for fraud. Reapplication needs a COSMY Group clearance.');
       const cooling = await tx.aggregatorApplication.findFirst({ where: { orgId: ctx.orgId, status: 'rejected', reapplyAfter: { gt: new Date() } } });
       if (cooling) throw Errors.business('REAPPLY_COOLDOWN', 'You can apply again later.', { reapply_after: cooling.reapplyAfter });
       if (!a.servicePincodes.length || !a.storageSummary || !a.declarationVersion) {
@@ -123,7 +123,7 @@ export class ApplicationsService {
       const exceptionAction = agg.exceptionType === 'founding'
         ? await tx.adminAction.findFirst({ where: { actionType: 'aggregator.founding_exception', targetId: ctx.orgId, status: 'approved' }, orderBy: { executedAt: 'desc' } })
         : null;
-      if (!exceptionAction) throw Errors.business('CERTIFICATE_REQUIRED', 'A valid COSMY Aggregator Academy certificate or an approved founding exception is required.');
+      if (!exceptionAction) throw Errors.business('CERTIFICATE_REQUIRED', 'A valid Bharat UCO Academy certificate or an approved founding exception is required.');
       const u = await this.move(tx, a, 'submit', { submittedAt: new Date(), exceptionType: 'founding', exceptionAdminActionId: exceptionAction.id }, req);
       if (agg.capabilityStatus === 'none') {
         await this.capability.record(tx, { orgId: ctx.orgId, event: 'apply', reason: 'application submitted', actor: 'system', applicationId: a.id }, req);

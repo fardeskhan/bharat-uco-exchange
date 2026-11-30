@@ -29,7 +29,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         <Link href="/" className="inline-flex items-center gap-1 text-sm font-medium muted hover:text-[color:var(--text)]"><Icon name="chevronLeft" size={16} />Back to home</Link>
       </div>
       <main className="flex flex-1 items-start justify-center px-4 py-6 md:items-center">{children}</main>
-      <footer className="px-4 pb-6 text-center text-xs muted">Pilot environment. Synthetic data only until COSMY signs gate G1.</footer>
+      <footer className="px-4 pb-6 text-center text-xs muted">Pilot environment. Synthetic data only until COSMY Group signs gate G1.</footer>
     </div>
   );
 }

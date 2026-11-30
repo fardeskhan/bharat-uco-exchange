@@ -230,6 +230,13 @@ describe('Mail configuration and templates', () => {
     const v = renderMail('verify_email', { token: 'tok_SECRET' }, 'https://app.example.in');
     expect(v.subject).not.toContain('tok_SECRET');
     expect(v.text).toContain('https://app.example.in/verify-email?token=tok_SECRET');
+    // Branding: product name in the subject and header; COSMY Group named as the operator; no legacy product names.
+    for (const t of ['verify_email', 'org_verified', 'password_changed']) {
+      const r = renderMail(t, { token: 't', org_id: 'x' }, 'https://app.example.in');
+      expect(r.subject).toMatch(/\| Bharat UCO Exchange$/);
+      expect(r.text).toContain('Bharat UCO Exchange is operated by COSMY Group.');
+      expect(`${r.subject}${r.html}${r.text}`).not.toMatch(/UCOEX|COSMY UCO Exchange|COSMY(?! Group)/);
+    }
     expect(() => renderMail('no_such_template', {}, 'https://x.in')).toThrow(/not defined/);
     expect(() => renderMail('password_reset', {}, 'https://x.in')).toThrow(/missing data.token/);
   });

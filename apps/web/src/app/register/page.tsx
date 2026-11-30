@@ -64,7 +64,7 @@ function Register() {
   }
 
   return (
-    <StepCard step={1} total={3} title="Your Account" subtitle="The person who will manage this business on COSMY" onBack={() => setStage('role')}>
+    <StepCard step={1} total={3} title="Your Account" subtitle="The person who will manage this business on Bharat UCO Exchange" onBack={() => setStage('role')}>
       <form onSubmit={submit} className="space-y-4">
         <div><label className="label" htmlFor="name">Full name *</label><input className="input" id="name" name="name" required minLength={2} autoComplete="name" /></div>
         <div><label className="label" htmlFor="email">Business email *</label><input className="input" id="email" name="email" type="email" required autoComplete="email" /></div>

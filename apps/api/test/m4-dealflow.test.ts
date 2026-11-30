@@ -447,7 +447,7 @@ describe('Cancellation, jobs and settlement separation (§9.1 rule 6, §9.2, P-0
     await receive(ctx, t, d.dealId, '1000');
     const before = await ledger(d.dealId);
     const rep = await post(`/deals/${d.dealId}/settlements`, { amount_paise: '6000000', method: 'NEFT', settled_on: '2026-11-18', reference_no: 'SYN-NEFT-1' });
-    expect([rep.status, rep.body.context, rep.body.notice]).toEqual([201, 'deal', 'Reported by the parties. COSMY does not process, hold or verify these funds.']);
+    expect([rep.status, rep.body.context, rep.body.notice]).toEqual([201, 'deal', 'Reported by the parties. COSMY Group does not process, hold or verify these funds.']);
     expect((await get(`/deals/${d.dealId}`)).body.settlement_status).toBe('reported');
     expect((await http(ctx).post(`${API}/settlements/${rep.body.id}/confirm`).set(B(t)).set(idem())).status).toBe(403); // the reporter cannot confirm
     expect((await http(ctx).post(`${API}/settlements/${rep.body.id}/confirm`).set(S(t)).set(idem())).status).toBe(200);

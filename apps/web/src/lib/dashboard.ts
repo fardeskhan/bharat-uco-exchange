@@ -70,6 +70,6 @@ export function pendingActions(input: { deals?: DealLite[]; collectionsRequested
   if (input.isAggregator && input.receivable) out.push({ key: 'recv', icon: 'box', title: `${input.receivable} confirmed collection${input.receivable > 1 ? 's' : ''} to receive into a lot`,
     sub: 'Generator-confirmed records', href: '/inventory' });
   if (input.verification && input.verification !== 'verified') out.push({ key: 'kyc', icon: 'file', title: 'KYC verification',
-    sub: input.verification === 'info_requested' ? 'COSMY asked for more information' : input.verification === 'expired' ? 'A document has expired' : 'Your verification is not complete', href: '/org' });
+    sub: input.verification === 'info_requested' ? 'COSMY Group asked for more information' : input.verification === 'expired' ? 'A document has expired' : 'Your verification is not complete', href: '/org' });
   return out;
 }

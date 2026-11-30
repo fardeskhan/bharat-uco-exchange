@@ -191,7 +191,7 @@ export class CollectionsService {
         preferredDate: new Date(input.preferred_date), window: input.window ?? null, instructions: input.instructions ?? null,
         aggregatorOrgId: route, createdBy: userId } });
       await tx.collectionRequestRoute.create({ data: { requestId: r.id, aggregatorOrgId: route, action: route ? 'routed' : 'queued', actorId: userId,
-        reason: route ? 'site assigned aggregator' : 'no eligible assigned aggregator: COSMY dispatch queue' } });
+        reason: route ? 'site assigned aggregator' : 'no eligible assigned aggregator: COSMY Group dispatch queue' } });
       await this.audit.write(tx, { action: 'collection.requested', resourceType: 'collection_request', resourceId: r.id,
         after: { site_id: site.id, est_qty_kg: estKg, routed_to: route } }, req);
       return this.view({ ...r, site }, 'generator');

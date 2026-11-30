@@ -16,7 +16,7 @@ type SState = (typeof SETTLEMENT_LIFECYCLE.states)[number];
 type SEvent = 'confirm' | 'contest' | 'withdraw';
 
 /** Shown with every settlement record (§7.1, §11.14): Category B is offline and never verified by COSMY. */
-export const SETTLEMENT_NOTICE = 'Reported by the parties. COSMY does not process, hold or verify these funds.';
+export const SETTLEMENT_NOTICE = 'Reported by the parties. COSMY Group does not process, hold or verify these funds.';
 const ONE_SIDED_FLAG_DAYS = 7; // TM-D7
 
 export interface ReportInput {

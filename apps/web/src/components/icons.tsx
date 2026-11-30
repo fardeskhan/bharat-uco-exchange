@@ -1,4 +1,4 @@
-// COSMY icon set: inline SVG line icons (24px grid, 1.8 stroke), so no icon dependency is added.
+// Icon set: inline SVG line icons (24px grid, 1.8 stroke), so no icon dependency is added.
 import type { SVGProps } from 'react';
 
 const PATHS = {
@@ -57,30 +57,5 @@ export function Icon({ name, size = 20, ...rest }: { name: IconName; size?: numb
   );
 }
 
-/** The COSMY mark: a green droplet with a leaf highlight, and the two-line wordmark. */
-export function CosmyMark({ size = 34 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <defs>
-        <linearGradient id="cosmy-drop" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3bbf62" />
-          <stop offset="1" stopColor="#137a38" />
-        </linearGradient>
-      </defs>
-      <path d="M20 3C20 3 7 17.5 7 26a13 13 0 0 0 26 0C33 17.5 20 3 20 3Z" fill="url(#cosmy-drop)" />
-      <path d="M14.5 27.5c1.5 3.5 5 5 8.5 4.2" stroke="#fff" strokeWidth="2.6" fill="none" strokeLinecap="round" opacity="0.9" />
-    </svg>
-  );
-}
-
-export function CosmyLogo({ dark = false }: { dark?: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-2.5">
-      <CosmyMark />
-      <span className="leading-none">
-        <span className="block text-[19px] font-extrabold tracking-wide" style={{ color: dark ? '#fff' : 'var(--text)' }}>COSMY</span>
-        <span className="block whitespace-nowrap text-[10.5px] font-semibold tracking-[0.12em]" style={{ color: dark ? '#c9d4de' : 'var(--muted)' }}>UCO EXCHANGE</span>
-      </span>
-    </span>
-  );
-}
+// Brand mark and wordmark live in ./brand (a client component: each mark needs its own gradient id).
+export { BrandLogo, BrandMark } from './brand';

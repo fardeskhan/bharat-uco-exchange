@@ -4,7 +4,7 @@
 // notification cannot be sent without a reviewed template.
 
 export const BRAND = 'Bharat UCO Exchange';
-const OPERATOR = 'COSMY';
+const OPERATOR = 'COSMY Group';
 const GREEN = '#157f3c';
 const INK = '#0f172a';
 const MUTED = '#64748b';
@@ -109,7 +109,7 @@ const TEMPLATES: Record<string, Renderer> = {
     paragraphs: ['The password for your account was just changed, and all existing sessions were signed out.',
       'If you made this change, no action is needed.'],
     action: { label: 'Sign in', url: `${base}/login` },
-    note: 'If you did not change your password, reset it immediately from the sign-in page and contact COSMY support.',
+    note: 'If you did not change your password, reset it immediately from the sign-in page and contact Bharat UCO Exchange support.',
   }),
   account_locked: (d) => ({
     subject: 'Sign-in temporarily locked',
@@ -135,21 +135,21 @@ const TEMPLATES: Record<string, Renderer> = {
   }),
   org_verified: (_d, base) => ({
     subject: 'Your organization is verified',
-    heading: 'Your organization has been verified by COSMY',
-    paragraphs: ['COSMY reviewed your documents and verified your organization. Verification confirms that COSMY checked your documents; it is not a government licence.'],
+    heading: 'Your organization has been verified by COSMY Group',
+    paragraphs: ['COSMY Group reviewed your documents and verified your organization. Verification confirms that COSMY Group checked your documents; it is not a government licence.'],
     action: { label: 'Open your organization', url: `${base}/org` },
   }),
   org_rejected: (d, base) => ({
     subject: 'Your verification was not approved',
     heading: 'Your verification was not approved',
-    paragraphs: ['COSMY reviewed your verification submission and could not approve it.',
+    paragraphs: ['COSMY Group reviewed your verification submission and could not approve it.',
       ...(d['note'] ? [`Reviewer's note: ${d['note']}`] : [])],
     action: { label: 'See details', url: `${base}/org` },
   }),
   org_info_requested: (d, base) => ({
     subject: 'More information needed for verification',
-    heading: 'COSMY needs more information',
-    paragraphs: ['To continue reviewing your organization, COSMY needs more information or documents.',
+    heading: 'COSMY Group needs more information',
+    paragraphs: ['To continue reviewing your organization, COSMY Group needs more information or documents.',
       ...(d['note'] ? [`Reviewer's note: ${d['note']}`] : [])],
     action: { label: 'Respond', url: `${base}/org` },
   }),
@@ -188,7 +188,7 @@ const TEMPLATES: Record<string, Renderer> = {
   admin_action_external_review_required: (_d, base) => ({
     subject: 'An approval needs an external reviewer',
     heading: 'No eligible approver is available',
-    paragraphs: ['An approval has no eligible approver. COSMY must appoint an external reviewer; no eligibility rule is relaxed.'],
+    paragraphs: ['An approval has no eligible approver. COSMY Group must appoint an external reviewer; no eligibility rule is relaxed.'],
     action: { label: 'Open the Admin Console', url: `${base}/admin` },
   }),
 };

@@ -9,7 +9,7 @@ async function main(): Promise<void> {
   // the database and job clients through the modules' destroy hooks.
   app.enableShutdownHooks();
   await app.listen(config.API_PORT);
-  new Logger('Bootstrap').log(`UCOEX API listening on :${config.API_PORT} (APP_ENV=${config.APP_ENV})`);
+  new Logger('Bootstrap').log(`Bharat UCO Exchange API listening on :${config.API_PORT} (APP_ENV=${config.APP_ENV})`);
 }
 
 main().catch((err) => {

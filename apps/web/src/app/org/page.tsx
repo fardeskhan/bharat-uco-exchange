@@ -94,12 +94,12 @@ function OrgWorkspace() {
     const f = new FormData(e.currentTarget);
     const body = { service_pincodes: String(f.get('service_pincodes')).split(/[\s,]+/).filter(Boolean),
       storage_summary: String(f.get('storage_summary')).trim(), declaration_version: 'pilot-declaration-1' };
-    if (!window.confirm('Submit the application to COSMY? You confirm the aggregator declaration.')) return;
+    if (!window.confirm('Submit the application to COSMY Group? You confirm the aggregator declaration.')) return;
     void run('application', async (k) => {
       const a = existing ?? await call('/aggregator-applications', 'POST', body, k) as App;
       if (existing) await call(`/aggregator-applications/${a.id}`, 'PATCH', body);
       await call(`/aggregator-applications/${a.id}/submit`, 'POST');
-    }, 'Application submitted to COSMY.');
+    }, 'Application submitted to COSMY Group.');
   }
 
   const d = org.data;
@@ -140,7 +140,7 @@ function OrgWorkspace() {
                     ['State', d.state ?? '—'], ['Pincode', d.pincode ?? '—'], ['Registered on', formatDate(d.created_at)]].map(([k, v]) => (
                     <div key={k} className="flex justify-between gap-3 border-b py-2" style={{ borderColor: 'var(--border)' }}><dt className="muted">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>))}
                 </dl>
-                <p className="mt-3 text-xs muted">Legal details can change only through re-verification. COSMY verification confirms that COSMY checked your documents; it is not a government licence.</p>
+                <p className="mt-3 text-xs muted">Legal details can change only through re-verification. COSMY Group verification confirms that COSMY Group checked your documents; it is not a government licence.</p>
               </section>
               <section className="card space-y-3">
                 <h2 className="panel-title">Status</h2>
@@ -171,7 +171,7 @@ function OrgWorkspace() {
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg" style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}><Icon name="file" size={22} /></span>
                         <div className="min-w-[180px] flex-1"><p className="font-semibold">{i.label}</p>
                           {doc ? <span className={`badge ${DOC_BADGE[doc.status] ?? ''}`}>{doc.status}</span> : <span className="text-sm muted">not uploaded</span>}
-                          {doc?.review_note && <p className="mt-1 text-sm">COSMY: {doc.review_note}</p>}</div>
+                          {doc?.review_note && <p className="mt-1 text-sm">COSMY Group: {doc.review_note}</p>}</div>
                         {canEdit && (
                           <form onSubmit={(e) => uploadDoc(e, i.doc_type!)} className="flex flex-wrap items-center gap-2">
                             <input className="input max-w-[240px]" type="file" name="file" accept={DOCUMENT_ACCEPT} required aria-label={`${i.label} file`} />
@@ -189,7 +189,7 @@ function OrgWorkspace() {
                         if (window.confirm(`Accept participant agreement ${v} on behalf of this organization?`)) void run('agreement', () => call(`/orgs/${orgId}/agreement`, 'POST', { version: v }), 'Agreement accepted.');
                       }}>Accept participant agreement ({checklist.data.agreement.current_version})</button>}
                   {canEdit && <button className="btn" disabled={busy} onClick={() => {
-                    if (window.confirm('Submit this organization for COSMY verification? Legal details lock until COSMY responds.')) void run('submit', () => call(`/orgs/${orgId}/submit-verification`, 'POST'), 'Submitted for COSMY review.');
+                    if (window.confirm('Submit this organization for COSMY Group verification? Legal details lock until COSMY Group responds.')) void run('submit', () => call(`/orgs/${orgId}/submit-verification`, 'POST'), 'Submitted for COSMY Group review.');
                   }}>Submit for verification</button>}
                 </div>
               </>)}
@@ -253,12 +253,12 @@ function OrgWorkspace() {
               {(apps.data ?? []).map((a) => (
                 <div key={a.id} className="space-y-2 rounded-xl border p-4 text-sm" style={{ borderColor: 'var(--border)' }}>
                   <p className="flex flex-wrap items-center gap-2"><span className="badge badge-blue">{label(APPLICATION_STATUS, a.status)}</span> Pincodes {a.service_pincodes.join(', ')}</p>
-                  {a.review_note && <p>COSMY: {a.review_note}</p>}
+                  {a.review_note && <p>COSMY Group: {a.review_note}</p>}
                   {a.reapply_after && <p>You may re-apply after {formatDate(a.reapply_after)}.</p>}
                   {a.status === 'info_requested' && (
                     <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const note = String(new FormData(e.currentTarget).get('note')).trim();
                       void run(`respond-${a.id}`, () => call(`/aggregator-applications/${a.id}/respond`, 'POST', { note }), 'Response sent.'); }}>
-                      <input className="input flex-1" name="note" required minLength={5} placeholder="Your response" aria-label="Response to COSMY" />
+                      <input className="input flex-1" name="note" required minLength={5} placeholder="Your response" aria-label="Response to COSMY Group" />
                       <button className="btn" disabled={busy}>Send</button>
                     </form>)}
                   {['draft', 'submitted', 'info_requested'].includes(a.status) &&
@@ -273,7 +273,7 @@ function OrgWorkspace() {
                     <input className="input" id="service_pincodes" name="service_pincodes" required placeholder="Comma-separated" defaultValue={openApp?.service_pincodes.join(', ')} />
                     <label className="label" htmlFor="storage_summary">Storage</label>
                     <textarea className="input" id="storage_summary" name="storage_summary" required minLength={5} placeholder="Location, capacity, containers" defaultValue={openApp?.storage_summary} />
-                    <p className="text-xs muted">By submitting you confirm the aggregator declaration (pilot draft). Release A applications use the founding-partner basis: COSMY must approve a founding-partner exception for your organization before you can submit.</p>
+                    <p className="text-xs muted">By submitting you confirm the aggregator declaration (pilot draft). Release A applications use the founding-partner basis: COSMY Group must approve a founding-partner exception for your organization before you can submit.</p>
                     <button className="btn justify-self-start" disabled={busy}>Submit application</button>
                   </form>))}
             </section>)}

@@ -145,7 +145,7 @@ function TradingDashboard({ org, kind }: { org: Membership; kind: 'aggregator' |
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
             <section className="card">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="panel-title flex items-center gap-2">UCO Indicative Price <span title={`Average indicative price of offers published on COSMY; a period is shown only when at least ${prices.data?.min_sellers_per_bucket ?? 3} sellers contributed. Not a verified market rate.`}><Icon name="info" size={17} style={{ color: 'var(--muted)' }} /></span></h2>
+                <h2 className="panel-title flex items-center gap-2">UCO Indicative Price <span title={`Average indicative price of offers published on Bharat UCO Exchange; a period is shown only when at least ${prices.data?.min_sellers_per_bucket ?? 3} sellers contributed. Not a verified market rate.`}><Icon name="info" size={17} style={{ color: 'var(--muted)' }} /></span></h2>
                 <Segmented label="Period" options={Object.keys(WINDOWS) as Win[]} value={win} onChange={setWin} />
               </div>
               {prices.error ? <p className="mt-4 text-sm error">{prices.error}</p> : !market ? null : overall ? (
@@ -225,7 +225,7 @@ function PricesPanel({ prices, orgId, enabled }: { prices: { data?: Prices; erro
   return (
     <section className="card">
       <h2 className="panel-title flex items-center gap-2">Indicative Prices by State
-        <span title="From offers published on COSMY (at least 3 sellers per state). Not a verified market rate."><Icon name="info" size={17} style={{ color: 'var(--muted)' }} /></span></h2>
+        <span title="From offers published on Bharat UCO Exchange (at least 3 sellers per state). Not a verified market rate."><Icon name="info" size={17} style={{ color: 'var(--muted)' }} /></span></h2>
       {prices.error ? <p className="mt-3 text-sm error">{prices.error}</p> : rows.length === 0 ? (
         <p className="mt-3 text-sm muted">{prices.loading ? 'Loading…' : 'No state has offers from enough sellers yet.'}</p>) : (
         <ul className="mt-2">
@@ -397,7 +397,7 @@ function FinanceHome({ org }: { org: Membership }) {
   const now = new Date();
   return (
     <div>
-      <Header title={`${greeting(now)}, ${firstWord(org.legal_name)} 👋`} subtitle="COSMY commission for your organization.">
+      <Header title={`${greeting(now)}, ${firstWord(org.legal_name)} 👋`} subtitle="COSMY Group commission for your organization.">
         <Link className="btn h-10 px-5" href={orgHref('/billing', orgId)}><Icon name="rupee" size={18} />Commission &amp; Billing</Link>
       </Header>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -429,7 +429,7 @@ function NotYetVerified({ org }: { org: Membership }) {
       <section className="card flex flex-wrap items-center gap-4">
         <IconTile icon="shield" tone="amber" />
         <div className="flex-1"><p className="font-semibold">Verification is not complete</p>
-          <p className="text-sm muted">Trading, inventory and collections open once COSMY has verified this organization.</p></div>
+          <p className="text-sm muted">Trading, inventory and collections open once COSMY Group has verified this organization.</p></div>
         <Link className="btn" href={can(org, 'org:manage') ? `/onboarding?org=${org.org_id}` : orgHref('/org', org.org_id)}>
           {can(org, 'org:manage') ? 'Continue verification' : 'View organization'} <Icon name="arrowRight" size={16} /></Link>
       </section>
@@ -444,11 +444,11 @@ function Welcome({ name, staff }: { name: string; staff: boolean }) {
   useEffect(() => { router.replace(staff ? '/admin' : '/onboarding'); }, [router, staff]);
   return (
     <div>
-      <Header title={`Welcome${name ? `, ${name}` : ''} 👋`} subtitle="Register your business to start trading used cooking oil on COSMY." />
+      <Header title={`Welcome${name ? `, ${name}` : ''} 👋`} subtitle="Register your business to start trading used cooking oil on Bharat UCO Exchange." />
       <section className="card flex flex-wrap items-center gap-4">
         <IconTile icon="building" tone="green" />
         <div className="flex-1"><p className="font-semibold">No organization yet</p>
-          <p className="text-sm muted">Create your organization as an aggregator, a buyer or a generator, then upload your KYC documents for COSMY verification.</p></div>
+          <p className="text-sm muted">Create your organization as an aggregator, a buyer or a generator, then upload your KYC documents for COSMY Group verification.</p></div>
         <Link className="btn" href="/onboarding">Register your business <Icon name="arrowRight" size={16} /></Link>
       </section>
     </div>

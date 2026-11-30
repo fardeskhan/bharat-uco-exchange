@@ -68,8 +68,10 @@ describe('sidebar navigation follows the membership', () => {
       'Commission & Billing', 'Settings']);
     expect(labels(null)).toEqual(['Dashboard', 'Settings']);
   });
-  it('COSMY staff get the admin console entry', () => {
+  it('COSMY Group staff get the admin console entry', () => {
     expect(labels(null, { staff: true })).toEqual(['Dashboard', 'Settings', 'Admin Console']);
+    // Branding: the staff section names the operator (the legal entity), not the product.
+    expect(navFor(null, { staff: true }).at(-1)!.title).toBe('COSMY Group');
   });
   it('marks the active entry, telling the two deal views apart', () => {
     const items = navFor(m('aggregator', 'org_owner')).flatMap((s) => s.items);

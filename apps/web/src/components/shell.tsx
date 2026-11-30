@@ -6,7 +6,7 @@ import { roleLabel } from '@/lib/format';
 import { isActive, navFor } from '@/lib/nav';
 import { orgHref, useActiveOrg } from '@/lib/use-org';
 import { AuthFrame } from './header-nav';
-import { CosmyLogo, Icon } from './icons';
+import { BrandLogo, Icon } from './icons';
 
 // App shell (UX-2): dark navy sidebar with the COSMY mark and role-aware navigation, and a top bar with search,
 // notifications, help and the organization profile. Below 1024px the sidebar becomes a drawer.
@@ -41,7 +41,7 @@ function AppShell({ children }: { children: ReactNode }) {
   const sidebar = (
     <nav className="flex h-full flex-col" aria-label="Main">
       <div className="flex items-center justify-between px-5 pb-6 pt-5">
-        <Link href={orgHref('/dashboard', org?.org_id)} aria-label="COSMY UCO Exchange home"><CosmyLogo dark /></Link>
+        <Link href={orgHref('/dashboard', org?.org_id)} aria-label="Bharat UCO Exchange home"><BrandLogo dark /></Link>
         <button type="button" className="lg:hidden" style={{ color: 'var(--sidebar-text)' }} onClick={() => setDrawer(false)} aria-label="Close menu">
           <Icon name="x" /></button>
       </div>
@@ -68,7 +68,7 @@ function AppShell({ children }: { children: ReactNode }) {
         <p className="flex items-center gap-2 text-sm font-semibold text-white"><Icon name="help" size={18} />Need help?</p>
         <p className="mt-1 text-xs" style={{ color: 'var(--sidebar-muted)' }}>Pilot environment, synthetic data only.</p>
         <Link href="/#how-it-works" className="mt-3 flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold text-white"
-          style={{ borderColor: 'rgba(255,255,255,0.25)' }}>How COSMY works <Icon name="external" size={15} /></Link>
+          style={{ borderColor: 'rgba(255,255,255,0.25)' }} title="How Bharat UCO Exchange works">How it works <Icon name="external" size={15} /></Link>
       </div>
     </nav>
   );
@@ -87,9 +87,9 @@ function AppShell({ children }: { children: ReactNode }) {
         <div className="ml-auto flex items-center gap-1 md:gap-3">
           <Link href={orgHref('/dashboard', org?.org_id) + '#pending'} className="rounded-lg p-2 hover:bg-slate-100" aria-label="Pending actions" title="Pending actions">
             <Icon name="bell" size={22} /></Link>
-          <Link href="/#how-it-works" className="hidden rounded-lg p-2 hover:bg-slate-100 sm:block" aria-label="Help" title="How COSMY works"><Icon name="help" size={22} /></Link>
+          <Link href="/#how-it-works" className="hidden rounded-lg p-2 hover:bg-slate-100 sm:block" aria-label="Help" title="How Bharat UCO Exchange works"><Icon name="help" size={22} /></Link>
           <span className="mx-1 hidden h-8 w-px md:block" style={{ background: 'var(--border)' }} />
-          <OrgMenu name={org?.legal_name ?? session.me?.name ?? ''} role={org ? roleLabel(org.role) : staff ? 'COSMY staff' : session.me ? 'No organization yet' : ''}
+          <OrgMenu name={org?.legal_name ?? session.me?.name ?? ''} role={org ? roleLabel(org.role) : staff ? 'COSMY Group staff' : session.me ? 'No organization yet' : ''}
             orgs={orgs.map((o) => ({ id: o.org_id, label: o.legal_name, sub: `${o.org_type} · ${roleLabel(o.role)}` }))} current={org?.org_id}
             onSelect={select} onSignOut={() => void session.signOut()} />
         </div>

@@ -165,7 +165,7 @@ function Collections() {
   }
   function dispute(c: Col, rid: string) {
     const description = askReason('What is wrong with this collection? (at least 5 characters)');
-    if (description) void run('dispute', () => post(`/collections/${c.id}/records/${rid}/dispute`, { description }), 'Problem reported. COSMY will review it.');
+    if (description) void run('dispute', () => post(`/collections/${c.id}/records/${rid}/dispute`, { description }), 'Problem reported. COSMY Group will review it.');
   }
   function withReason(slot: string, path: string, done: string, key: 'reason' | 'note' = 'reason') {
     const v = askReason('Reason (at least 5 characters)');
@@ -302,7 +302,7 @@ function Collections() {
                     {mayManage && c.status === 'requested' && (
                       <div className="flex flex-wrap gap-2">
                         <button className="btn" disabled={busy} onClick={() => void run('accept', () => post(`/collections/${c.id}/accept`), 'Pickup accepted.')}>Accept request</button>
-                        <button className="btn btn-danger" disabled={busy} onClick={() => withReason('decline', `/collections/${c.id}/decline`, 'Declined. COSMY will reroute it.')}>Decline</button>
+                        <button className="btn btn-danger" disabled={busy} onClick={() => withReason('decline', `/collections/${c.id}/decline`, 'Declined. COSMY Group will reroute it.')}>Decline</button>
                       </div>)}
                     {mayManage && ['accepted', 'no_show', 'scheduled'].includes(c.status) && (
                       <form onSubmit={(e) => schedule(e, c, c.status === 'scheduled')} className="grid gap-3 rounded-xl border p-4 sm:grid-cols-5" style={{ borderColor: 'var(--border)' }}>
@@ -333,7 +333,7 @@ function Collections() {
                     {mayReport && current && ['collected', 'confirmed', 'disputed'].includes(c.status) && (
                       <form onSubmit={(e) => reportPayout(e, c, current.id)} className="grid gap-3 rounded-xl border p-4 sm:grid-cols-5" style={{ borderColor: 'var(--border)' }}>
                         <p className="font-semibold sm:col-span-5">Report the payout to the generator</p>
-                        <p className="text-xs muted sm:col-span-5">Paid outside the platform. Reported by the parties; COSMY does not process, hold or verify these funds.</p>
+                        <p className="text-xs muted sm:col-span-5">Paid outside the platform. Reported by the parties; COSMY Group does not process, hold or verify these funds.</p>
                         <div><label className="label" htmlFor="amount">Amount (₹)</label><input className="input" id="amount" name="amount" required pattern={RUPEE_PATTERN} /></div>
                         <div><label className="label" htmlFor="method">Method</label><select className="input" id="method" name="method">
                           {['UPI', 'NEFT', 'RTGS', 'IMPS', 'cheque', 'cash', 'other'].map((m) => <option key={m}>{m}</option>)}</select></div>

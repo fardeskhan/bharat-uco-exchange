@@ -23,7 +23,7 @@ const schema = z.object({
   MAIL_MODE: z.enum(['capture', 'resend'], {
     error: () => 'MAIL_MODE must be capture or resend ("smtp" has no transport and is not supported)',
   }).default('capture'),
-  MAIL_FROM: z.string().default('no-reply@ucoex.local'),
+  MAIL_FROM: z.string().default('no-reply@bharatucoex.local'),
   MAIL_REPLY_TO: z.string().optional().default(''),
   RESEND_API_KEY: z.string().optional().default(''),
   RESEND_API_URL: z.string().url().default('https://api.resend.com'),

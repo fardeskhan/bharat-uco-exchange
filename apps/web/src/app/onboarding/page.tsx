@@ -102,7 +102,7 @@ function NewBusiness({ onCreated }: { onCreated: (id: string) => Promise<void> }
         </div>
         {error && <p className="error text-sm" role="alert">{error}</p>}
         <button className="btn btn-block h-11" disabled={busy}>{busy ? 'Saving…' : 'Continue'} {!busy && <Icon name="arrowRight" size={17} />}</button>
-        <p className="text-center text-xs muted">COSMY verification confirms that COSMY checked your documents. It is not a government licence.</p>
+        <p className="text-center text-xs muted">COSMY Group verification confirms that COSMY Group checked your documents. It is not a government licence.</p>
       </form>
     </StepCard>
   );
@@ -144,17 +144,17 @@ function Verification({ orgId, onSubmitted }: { orgId: string; onSubmitted: () =
   function submit() {
     if (missing.length) { setError(`Upload ${missing.map((m) => m.label).join(', ')} first.`); return; }
     if (!agreed && !agree) { setError('Accept the participant agreement to continue.'); return; }
-    if (!window.confirm('Submit your business for COSMY verification? Legal details lock until COSMY responds.')) return;
+    if (!window.confirm('Submit your business for COSMY Group verification? Legal details lock until COSMY Group responds.')) return;
     void run('submit', async () => {
       if (!agreed) await api(`/orgs/${orgId}/agreement`, { method: 'POST', ...o, ...json({ version: checklist.data!.agreement.current_version }) });
       await api(`/orgs/${orgId}/submit-verification`, { method: 'POST', ...o });
       onSubmitted();
-    }, 'Submitted for COSMY review.');
+    }, 'Submitted for COSMY Group review.');
   }
 
   return (
     <StepCard step={3} total={3} title="KYC & Verification" subtitle="Upload required business documents" wide>
-      {st === 'info_requested' && <p className="mb-4 rounded-lg p-3 text-sm" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>COSMY asked for more information. See the notes below, upload the corrected documents and submit again.</p>}
+      {st === 'info_requested' && <p className="mb-4 rounded-lg p-3 text-sm" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>COSMY Group asked for more information. See the notes below, upload the corrected documents and submit again.</p>}
       {st === 'expired' && <p className="mb-4 rounded-lg p-3 text-sm" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>A document has expired. Upload a current one and submit again.</p>}
       <ul className="space-y-3">
         {needed.map((i) => {
@@ -167,8 +167,8 @@ function Verification({ orgId, onSubmitted }: { orgId: string; onSubmitted: () =
                 <p className="font-semibold">{i.label} *</p>
                 <p className="text-xs muted">Upload PDF, JPEG, PNG or WebP (max 10 MB)</p>
                 {d && <p className="mt-1 flex items-center gap-1 text-sm" style={{ color: d.status === 'rejected' ? 'var(--danger)' : 'var(--brand)' }}>
-                  <Icon name="file" size={14} />{d.status === 'rejected' ? 'Rejected — upload again' : d.status === 'accepted' ? 'Accepted by COSMY' : 'Uploaded'}</p>}
-                {d?.review_note && <p className="mt-1 text-sm">COSMY: {d.review_note}</p>}
+                  <Icon name="file" size={14} />{d.status === 'rejected' ? 'Rejected — upload again' : d.status === 'accepted' ? 'Accepted by COSMY Group' : 'Uploaded'}</p>}
+                {d?.review_note && <p className="mt-1 text-sm">COSMY Group: {d.review_note}</p>}
               </div>
               <label className={`btn btn-secondary btn-sm cursor-pointer ${busy ? 'pointer-events-none opacity-60' : ''}`}>
                 {uploading === i.doc_type ? 'Uploading…' : d ? 'Replace' : <><Icon name="upload" size={15} />Upload</>}
@@ -205,10 +205,10 @@ function Status({ org }: { org: Org }) {
           color: st === 'verified' ? 'var(--brand)' : st === 'rejected' || st === 'revoked' ? 'var(--danger)' : 'var(--warning)' }}>
         <Icon name={st === 'verified' ? 'check' : st === 'rejected' || st === 'revoked' ? 'x' : 'clock'} size={32} /></span>
       <h1 className="mt-5 text-[24px] font-bold">{title}</h1>
-      <p className="mt-2 muted">{st === 'verified' ? `${org.legal_name} is verified by COSMY. You can start using the platform.`
-        : st === 'rejected' ? 'COSMY could not verify this business. The reason and any re-application date are on your organization page.'
-        : st === 'revoked' ? 'COSMY revoked this verification. See your organization page for details.'
-        : 'Your business details and documents are under review by COSMY. You will be notified by email when the review is complete.'}</p>
+      <p className="mt-2 muted">{st === 'verified' ? `${org.legal_name} is verified by COSMY Group. You can start using the platform.`
+        : st === 'rejected' ? 'COSMY Group could not verify this business. The reason and any re-application date are on your organization page.'
+        : st === 'revoked' ? 'COSMY Group revoked this verification. See your organization page for details.'
+        : 'Your business details and documents are under review by COSMY Group. You will be notified by email when the review is complete.'}</p>
       <ol className="mx-auto mt-6 max-w-[280px] space-y-0 text-left">
         {steps.map((s, i) => (
           <li key={s.label} className="relative flex items-center gap-3 pb-5 last:pb-0">

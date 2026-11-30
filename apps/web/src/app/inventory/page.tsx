@@ -103,7 +103,7 @@ function Inventory() {
       if (!window.confirm(`Record a ${direction} of ${qty} kg on this lot?`)) return;
       void run('adjust', async (k) => post<{ applied?: boolean }>(`/lots/${lotId}/adjustments`, { direction, qty_kg: qty, reason_code: text(f, 'reason_code'), reason,
         evidence_file_ids: await uploadFiles(orgId!, 'evidence', files) }, k),
-      (r) => r.applied ? 'Adjustment applied (it is visible to COSMY reviewers).' : 'Above the approval threshold: sent to COSMY for approval.').then(resetOn(form));
+      (r) => r.applied ? 'Adjustment applied (it is visible to COSMY Group reviewers).' : 'Above the approval threshold: sent to COSMY Group for approval.').then(resetOn(form));
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
   }
   function withReason(slot: string, path: string, done: string) {
@@ -247,7 +247,7 @@ function Inventory() {
                     .map(([k, v]) => <div key={k} className="rounded-lg p-3" style={{ background: k === 'Available' ? 'var(--brand-soft)' : 'var(--surface-2)' }}><dt className="muted">{k}</dt><dd className="text-base font-bold">{v} kg</dd></div>)}
                 </dl>
                 {lot.status === 'quarantined' && <p className="rounded-lg p-3 text-sm" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>Quarantined by {lot.quarantined_by_kind}: {lot.quarantine_reason}</p>}
-                {(lot.pending_adjustments ?? []).map((p) => <p key={p.admin_action_id} className="rounded-lg p-3 text-sm" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>Awaiting COSMY approval: {p.payload.direction} {p.payload.qty_kg} kg ({p.status})</p>)}
+                {(lot.pending_adjustments ?? []).map((p) => <p key={p.admin_action_id} className="rounded-lg p-3 text-sm" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>Awaiting COSMY Group approval: {p.payload.direction} {p.payload.qty_kg} kg ({p.status})</p>)}
                 {lot.status !== 'closed' && (
                   <form onSubmit={(e) => adjust(e, lot.id)} className="grid gap-3 rounded-xl border p-4 sm:grid-cols-3" style={{ borderColor: 'var(--border)' }}>
                     <p className="font-semibold sm:col-span-3">Request an adjustment</p>
@@ -258,7 +258,7 @@ function Inventory() {
                       <option value="contamination_disposal">Contaminated oil disposed</option><option value="other">Other</option></select>
                     <input className="input sm:col-span-2" name="reason" required minLength={5} placeholder="What happened" aria-label="Reason" />
                     <input className="input" type="file" name="evidence" accept={DOCUMENT_ACCEPT} required aria-label="Evidence" />
-                    <p className="text-xs muted sm:col-span-2">Small adjustments apply at once and are visible to COSMY reviewers. Larger ones (above the approval threshold) must be requested by the owner and approved by a COSMY checker.</p>
+                    <p className="text-xs muted sm:col-span-2">Small adjustments apply at once and are visible to COSMY Group reviewers. Larger ones (above the approval threshold) must be requested by the owner and approved by a COSMY Group checker.</p>
                     <button className="btn sm:justify-self-end" disabled={busy}>Submit adjustment</button>
                   </form>)}
                 <div className="grid gap-6 lg:grid-cols-2">
@@ -275,7 +275,7 @@ function Inventory() {
                     <div className="overflow-x-auto rounded-xl border" style={{ borderColor: 'var(--border)' }}><table className="table">
                       <thead><tr><th>When</th><th>Type</th><th>kg</th><th>Note</th></tr></thead>
                       <tbody>{open.data!.movements.map((m) => <tr key={m.id}><td>{formatDateTime(m.at)}</td><td className="capitalize">{humanize(m.type)}</td><td>{m.qty_kg}</td>
-                        <td>{m.reason ?? (m.collection_record_id ? 'collection receipt' : '')}{m.admin_action_id ? ' · COSMY-approved' : ''}</td></tr>)}</tbody></table></div>
+                        <td>{m.reason ?? (m.collection_record_id ? 'collection receipt' : '')}{m.admin_action_id ? ' · approved by COSMY Group' : ''}</td></tr>)}</tbody></table></div>
                   </div>
                 </div>
               </>)}

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { api, json } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { CosmyMark, Icon } from '@/components/icons';
+import { BrandMark, Icon } from '@/components/icons';
 
 // Reset password (§16.5): the single-use token from the e-mail link plus a new password (at least 10 characters, the
 // server's policy). A successful reset signs the account out everywhere, so the next step is to sign in.
@@ -48,7 +48,7 @@ function Reset() {
   return (
     <form onSubmit={submit} className="card w-full max-w-[440px] space-y-5 p-7 md:p-9" style={{ boxShadow: 'var(--shadow-lg)' }}>
       <div className="flex flex-col items-center text-center">
-        <CosmyMark size={48} />
+        <BrandMark size={48} />
         <h1 className="mt-6 text-[24px] font-bold">{done ? 'Password changed' : 'Choose a new password'}</h1>
         <p className="mt-1 muted">{done ? 'You have been signed out on every device. Sign in with your new password.'
           : `At least ${MIN_LENGTH} characters. Resetting signs you out on every device.`}</p>

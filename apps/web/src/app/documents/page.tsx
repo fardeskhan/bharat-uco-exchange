@@ -78,7 +78,7 @@ function Documents() {
                   {current.map((d) => (
                     <tr key={d.id}>
                       <td><span className="flex items-center gap-2 font-semibold"><Icon name="file" size={17} style={{ color: 'var(--brand)' }} />{humanize(d.doc_type)}</span>
-                        {d.review_note && <span className="block text-xs muted">COSMY: {d.review_note}</span>}</td>
+                        {d.review_note && <span className="block text-xs muted">COSMY Group: {d.review_note}</span>}</td>
                       <td>Compliance</td><td>{d.doc_number ?? '—'}</td><td>{formatDate(d.created_at)}</td><td>{formatDate(d.expires_on) || '—'}</td>
                       <td><span className={`badge ${STATUS[d.status] ?? ''}`}>{d.status}</span></td>
                       <td><button type="button" className="btn btn-secondary btn-sm" onClick={() => void view(d)}>View <Icon name="external" size={14} /></button></td>

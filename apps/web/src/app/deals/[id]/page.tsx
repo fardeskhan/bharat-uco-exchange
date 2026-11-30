@@ -148,12 +148,12 @@ function DealView() {
       <section className="card flex flex-wrap gap-2" aria-label="Status">
         <span className="chip">Deal: {label(DEAL_STATUS, deal.status)}</span>
         <span className="chip">Settlement (offline, between parties): {label(SETTLEMENT_STATUS, deal.settlement_status)}</span>
-        <span className="chip">COSMY commission, your side: {commissionBadge}</span>
+        <span className="chip">COSMY Group commission, your side: {commissionBadge}</span>
         {deal.dispute_hold && <span className="chip">On hold: a dispute is open</span>}
-        {deal.eway_bill_missing_at && <span className="chip">E-way bill missing at dispatch: flagged for COSMY Compliance (P-10)</span>}
+        {deal.eway_bill_missing_at && <span className="chip">E-way bill missing at dispatch: flagged for COSMY Group Compliance (P-10)</span>}
         {deal.status !== 'negotiating' && <span className="chip">Quality: {humanize(deal.quality_status)}</span>}
       </section>
-      <p className="muted text-sm">You are the {deal.my_side}. Settlement happens directly between the parties; COSMY never holds or routes it.</p>
+      <p className="muted text-sm">You are the {deal.my_side}. Settlement happens directly between the parties; COSMY Group never holds or routes it.</p>
       <Alerts error={error} notice={notice} />
       <SectionError what="the commission status" error={obligations.error} />
 
@@ -162,7 +162,7 @@ function DealView() {
           <h2 className="font-semibold">{deal.status === 'negotiating' ? 'Latest proposal' : deal.amendment_pending ? 'Amendment waiting for a decision' : 'Terms in force'} (version {current.version_no}, {current.kind})</h2>
           <p>{current.qty_kg} kg × {formatRupees(current.price_paise_per_kg)}/kg = {formatRupees(current.taxable_value_paise)} (excl. GST) · tolerance {current.tolerance_bps / 100}%</p>
           <p className="muted">{terms(current.terms)}</p>
-          <p className="muted">Estimated COSMY commission, your side: {formatRupees(deal.my_side === 'buyer' ? current.est_commission.buyer : current.est_commission.seller)}
+          <p className="muted">Estimated COSMY Group commission, your side: {formatRupees(deal.my_side === 'buyer' ? current.est_commission.buyer : current.est_commission.seller)}
             {' '}· proposed by {current.proposed_by_org_id === myOrg ? 'you' : 'the other party'} · expires {formatDateTime(current.expires_at)}</p>
           <p className="break-all text-xs">Content hash (what you accept): <code>{current.content_hash}</code></p>
           {(deal.status === 'negotiating' || deal.amendment_pending) && (
@@ -227,7 +227,7 @@ function DealView() {
             const eway = String(f.get('eway') ?? '').trim();
             if (eway && !/^\d{12}$/.test(eway)) throw new ClientError('The e-way bill number has 12 digits.');
             const files = requireFiles(filesIn(form, 'evidence'), { what: 'evidence photo or document' });
-            if (!window.confirm(`Record dispatch of ${qty} kg${eway ? '' : ' without an e-way bill number (COSMY Compliance will be told)'}?`)) return;
+            if (!window.confirm(`Record dispatch of ${qty} kg${eway ? '' : ' without an e-way bill number (COSMY Group Compliance will be told)'}?`)) return;
             void run('dispatch', async (k) => post('/dispatch', k, { qty_kg: qty, evidence_file_ids: await uploadFiles(orgId, 'evidence', files),
               ...(eway ? { eway_bill_no: eway } : {}) }), 'Dispatch recorded.');
           });
@@ -263,7 +263,7 @@ function DealView() {
             ? <button className="btn" disabled={busy} onClick={() => {
                 if (window.confirm('Agree to cancel this deal? The reservation is released.')) void run('cancel-agree', (k) => post('/cancel-agree', k), 'Deal cancelled; the reservation is released.');
               }}>Agree to cancel</button>
-            : deal.cancel_requested_by_org_id ? <p className="muted">You asked to cancel. The other party must agree; COSMY Compliance has been told.</p>
+            : deal.cancel_requested_by_org_id ? <p className="muted">You asked to cancel. The other party must agree; COSMY Group Compliance has been told.</p>
             : <form className="grid gap-2 sm:grid-cols-3" onSubmit={(e) => {
                 e.preventDefault(); const f = new FormData(e.currentTarget);
                 void run('cancel-request', (k) => post('/cancel-request', k, { reason_code: String(f.get('code')), reason: String(f.get('reason')).trim() }), 'Cancel request sent.');
@@ -339,7 +339,7 @@ function DealView() {
       {deal.accepted_at && (
         <section className="card space-y-3 text-sm" id="settlement">
           <h2 className="font-semibold">Settlement (offline, between parties)</h2>
-          <p className="muted">Reported by the parties. COSMY does not process, hold or verify these funds, and settlement never changes COSMY commission.</p>
+          <p className="muted">Reported by the parties. COSMY Group does not process, hold or verify these funds, and settlement never changes COSMY Group commission.</p>
           <SectionError what="settlement reports" error={settlements.error} />
           <ul className="space-y-1">{(settlements.data?.records ?? []).map((s) => (
             <li key={s.id} className="flex flex-wrap items-center gap-2">{formatRupees(s.reported_amount_paise)} · {s.method} · {s.settled_on} · <span className="chip">{s.status}</span>

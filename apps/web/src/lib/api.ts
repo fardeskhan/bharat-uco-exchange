@@ -13,7 +13,7 @@ const CONFIGURED_API = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
 export function apiBase(hostname: string | undefined = typeof window === 'undefined' ? undefined : window.location.hostname): string {
   if (CONFIGURED_API) return CONFIGURED_API;
   if (hostname === undefined || hostname === 'localhost' || hostname === '127.0.0.1') return LOCAL_API;
-  throw new ApiError(0, 'WEB_MISCONFIGURED', 'This site is not configured with its API address (NEXT_PUBLIC_API_URL). Please contact COSMY support.');
+  throw new ApiError(0, 'WEB_MISCONFIGURED', 'This site is not configured with its API address (NEXT_PUBLIC_API_URL). Please contact Bharat UCO Exchange support.');
 }
 
 let accessToken: string | null = null;

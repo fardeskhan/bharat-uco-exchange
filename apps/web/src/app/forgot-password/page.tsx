@@ -3,7 +3,7 @@ import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { api, json } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { CosmyMark, Icon } from '@/components/icons';
+import { BrandMark, Icon } from '@/components/icons';
 
 // Forgot password (§16.5): POST /auth/password/forgot always answers 202 with the same response, whether or not the address
 // has an account, so this page never reveals which addresses are registered.
@@ -30,7 +30,7 @@ export default function ForgotPasswordPage() {
   return (
     <form onSubmit={submit} className="card w-full max-w-[440px] space-y-5 p-7 md:p-9" style={{ boxShadow: 'var(--shadow-lg)' }}>
       <div className="flex flex-col items-center text-center">
-        <CosmyMark size={48} />
+        <BrandMark size={48} />
         <h1 className="mt-6 text-[24px] font-bold">{sent ? 'Check your e-mail' : 'Forgot your password?'}</h1>
         <p className="mt-1 muted">{sent
           ? 'If an account exists for that address, we have sent a link to reset the password. The link works once and expires in 30 minutes.'

@@ -2,7 +2,7 @@
   "name": "@ucoex/api",
   "version": "0.1.0",
   "private": true,
-  "description": "UCOEX NestJS API — modular monolith (v3.2 §16)",
+  "description": "Bharat UCO Exchange NestJS API — modular monolith (v3.2 §16)",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

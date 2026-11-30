@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, json, setAccessToken } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { CosmyMark, Icon } from '@/components/icons';
+import { BrandMark, Icon } from '@/components/icons';
 
 // Sign in (reference screen 02). Password + authenticator code (v3.2 §13.2); the Mobile (OTP) tab of the reference is shown
 // disabled because SMS OTP sign-in is not part of the specification (design gap G-01).
@@ -46,8 +46,8 @@ export default function LoginPage() {
   return (
     <form onSubmit={submit} className="card w-full max-w-[440px] space-y-5 p-7 md:p-9" style={{ boxShadow: 'var(--shadow-lg)' }}>
       <div className="flex flex-col items-center text-center">
-        <CosmyMark size={48} />
-        <p className="mt-1 text-[22px] font-extrabold tracking-wide">COSMY</p>
+        <BrandMark size={48} />
+        <p className="mt-1 text-[22px] font-extrabold tracking-wide">BHARAT</p>
         <p className="text-[11px] font-semibold tracking-[0.12em] muted">UCO EXCHANGE</p>
         <h1 className="mt-6 text-[24px] font-bold">{challenge ? 'Two-factor verification' : 'Welcome Back'}</h1>
         <p className="mt-1 muted">{challenge ? 'Enter the code from your authenticator app' : 'Sign in to your business account'}</p>
@@ -83,7 +83,7 @@ export default function LoginPage() {
       {error && <p className="error text-sm" role="alert">{error}</p>}
       <button className="btn btn-block h-11" disabled={busy}>{busy ? 'Please wait…' : challenge ? 'Verify' : 'Sign in'} {!busy && <Icon name="arrowRight" size={17} />}</button>
       {!challenge && <p className="text-center text-xs muted">Mobile OTP sign-in is not available in the pilot.</p>}
-      <p className="text-center text-sm muted">New to COSMY? <Link href="/register" className="font-semibold" style={{ color: 'var(--brand)' }}>Create an account</Link></p>
+      <p className="text-center text-sm muted">New to Bharat UCO Exchange? <Link href="/register" className="font-semibold" style={{ color: 'var(--brand)' }}>Create an account</Link></p>
     </form>
   );
 }

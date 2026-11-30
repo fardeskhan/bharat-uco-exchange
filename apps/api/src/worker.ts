@@ -45,7 +45,7 @@ async function main(): Promise<void> {
     });
     await boss.schedule(queue, JOB_SCHEDULES[queue], {}, { tz: 'Asia/Kolkata' });
   }
-  log.log(`UCOEX worker started (APP_ENV=${config.APP_ENV}); queues: ${JOB_QUEUES.join(', ')}`);
+  log.log(`Bharat UCO Exchange worker started (APP_ENV=${config.APP_ENV}); queues: ${JOB_QUEUES.join(', ')}`);
 }
 
 main().catch((err) => {

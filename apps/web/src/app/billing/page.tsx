@@ -27,7 +27,7 @@ function Billing() {
   const list = rows.data ?? [];
   return (
     <div>
-      <div className="mb-6"><h1 className="text-[26px] font-bold">Commission &amp; Billing</h1><p className="mt-1 text-[15px] muted">COSMY commission on your DealPasses</p></div>
+      <div className="mb-6"><h1 className="text-[26px] font-bold">Commission &amp; Billing</h1><p className="mt-1 text-[15px] muted">COSMY Group commission on your DealPasses</p></div>
       <OrgGate loading={loading} error={session.error} org={org} empty="Join or register an organization to see billing.">
         {!allowed ? <p className="card muted">Commission is visible to the owner and finance staff.</p> : (
           <div className="space-y-6">
@@ -57,7 +57,7 @@ function Billing() {
                   </tbody>
                 </table></div>)}
             </section>
-            <p className="text-sm muted">COSMY does not charge a membership fee in the pilot. Payments for oil are made directly between buyer and seller and never pass through COSMY.</p>
+            <p className="text-sm muted">COSMY Group does not charge a membership fee in the pilot. Payments for oil are made directly between buyer and seller and never pass through COSMY Group.</p>
           </div>)}
       </OrgGate>
     </div>

@@ -2,7 +2,7 @@
   "name": "@ucoex/web",
   "version": "0.1.0",
   "private": true,
-  "description": "UCOEX web app — Next.js App Router (v3.2 §16.1, §18)",
+  "description": "Bharat UCO Exchange web app — Next.js App Router (v3.2 §16.1, §18)",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",

@@ -86,7 +86,7 @@ export class OrgsService {
       const clash = await this.prisma.organization.count({
         where: { panHash, verificationStatus: { not: 'rejected' }, status: { not: 'closed' } },
       });
-      if (clash > 0) throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact COSMY support.');
+      if (clash > 0) throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact Bharat UCO Exchange support.');
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -122,10 +122,10 @@ export class OrgsService {
       });
     } catch (e) {
       if (isUniqueViolation(e, 'pan_hash')) {
-        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact COSMY support.');
+        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact Bharat UCO Exchange support.');
       }
       if (isUniqueViolation(e, 'gstin')) {
-        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this GSTIN already exists. Contact COSMY support.');
+        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this GSTIN already exists. Contact Bharat UCO Exchange support.');
       }
       throw e;
     }
@@ -165,7 +165,7 @@ export class OrgsService {
       });
     } catch (e) {
       if (isUniqueViolation(e, 'pan_hash') || isUniqueViolation(e, 'gstin')) {
-        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN or GSTIN already exists. Contact COSMY support.');
+        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN or GSTIN already exists. Contact Bharat UCO Exchange support.');
       }
       throw e;
     }

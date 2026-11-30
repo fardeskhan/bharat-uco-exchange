@@ -146,9 +146,9 @@ export default function Admin() {
   }
 
   if (!me) return <p className="muted">{error ?? 'Loading…'}</p>;
-  if (me.platform_roles.length === 0) return <p className="card">This console is for COSMY staff only.</p>;
+  if (me.platform_roles.length === 0) return <p className="card">This console is for COSMY Group staff only.</p>;
   if (!me.session_mfa_verified) {
-    return <p className="card error">COSMY staff must sign in with an authenticator code to use the console. Sign out and sign in again.</p>;
+    return <p className="card error">COSMY Group staff must sign in with an authenticator code to use the console. Sign out and sign in again.</p>;
   }
   const TABS = [['verification', 'KYC & Verification'], ['applications', 'Aggregator applications'], ['inbox', 'Approvals'], ['collections', 'Dispatch queue'],
     ['lots', 'Lots'], ['flags', 'Fraud flags']];

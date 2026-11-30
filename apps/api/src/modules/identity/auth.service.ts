@@ -182,7 +182,7 @@ export class AuthService {
     if (user.totpEnabledAt) throw Errors.conflict('MFA_ALREADY_ENABLED', 'Two-factor authentication is already enabled.');
     const secret = authenticator.generateSecret();
     await this.prisma.user.update({ where: { id: userId }, data: { totpSecretEnc: this.crypto.encrypt(secret) } });
-    return { secret, otpauth_url: authenticator.keyuri(user.email, 'COSMY UCO Exchange', secret) };
+    return { secret, otpauth_url: authenticator.keyuri(user.email, 'Bharat UCO Exchange', secret) };
   }
 
   /** Enrolment: the confirming code is consumed (IMPL-27) and recovery codes are issued once (IMPL-28). */
