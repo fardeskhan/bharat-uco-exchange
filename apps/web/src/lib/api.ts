@@ -4,7 +4,17 @@
 // Every request goes through send(): it adds auth, X-Org-Id and the Idempotency-Key, and on a 401 it refreshes once and
 // retries with the SAME Idempotency-Key, so a retried write can never run twice. If the refresh fails, the registered
 // unauthenticated handler runs (the session layer sends the user to sign in); pages don't handle 401 themselves.
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+//
+// NEXT_PUBLIC_API_URL is inlined at build time. Without it the client falls back to the local API only when the page itself
+// is served from localhost; a deployed build without it refuses to call anything instead of silently calling localhost.
+const LOCAL_API = 'http://localhost:4000/api/v1';
+const CONFIGURED_API = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
+
+export function apiBase(hostname: string | undefined = typeof window === 'undefined' ? undefined : window.location.hostname): string {
+  if (CONFIGURED_API) return CONFIGURED_API;
+  if (hostname === undefined || hostname === 'localhost' || hostname === '127.0.0.1') return LOCAL_API;
+  throw new ApiError(0, 'WEB_MISCONFIGURED', 'This site is not configured with its API address (NEXT_PUBLIC_API_URL). Please contact COSMY support.');
+}
 
 let accessToken: string | null = null;
 
@@ -79,7 +89,7 @@ export async function refresh(): Promise<boolean> {
     inflight = (async () => {
       const csrf = csrfCookie();
       if (!csrf) return false;
-      const res = await fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrf } });
+      const res = await fetch(`${apiBase()}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrf } });
       if (!res.ok) return false;
       accessToken = (await res.json()).access_token; // same identity: no identity-change event
       return true;
@@ -98,7 +108,7 @@ async function send(path: string, init: RequestOptions): Promise<Response> {
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
     if (orgId) headers.set('X-Org-Id', orgId);
     if (key) headers.set('Idempotency-Key', key);
-    return fetch(`${API}${path}`, { ...rest, headers, credentials: 'include' });
+    return fetch(`${apiBase()}${path}`, { ...rest, headers, credentials: 'include' });
   };
   let res = await attempt();
   if (res.status === 401 && !path.startsWith('/auth/')) {

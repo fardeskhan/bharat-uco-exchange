@@ -12,3 +12,6 @@ database/generated/
 .DS_Store
 .vscode/
 .idea/
+
+.staging-secrets.txt
+.staging-secrets-render.txt

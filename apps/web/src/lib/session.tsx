@@ -33,7 +33,7 @@ interface SessionValue {
   signOut: () => Promise<void>;
 }
 
-const PUBLIC_PATHS = ['/', '/login', '/register', '/verify-email', '/invite'];
+const PUBLIC_PATHS = ['/', '/login', '/register', '/verify-email', '/invite', '/forgot-password', '/reset-password'];
 const Ctx = createContext<SessionValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {

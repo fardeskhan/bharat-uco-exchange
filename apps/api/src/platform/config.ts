@@ -17,8 +17,16 @@ const schema = z.object({
   IDENTIFIER_HASH_PEPPER: z.string().min(40, 'IDENTIFIER_HASH_PEPPER must be 32 random bytes, base64'),
   JWT_PRIVATE_KEY_PEM: z.string().optional().default(''),
   JWT_PUBLIC_KEY_PEM: z.string().optional().default(''),
-  MAIL_MODE: z.enum(['capture', 'smtp']).default('capture'),
+  // E-mail: "capture" keeps messages in memory (local and tests; nothing is delivered). "resend" delivers through the Resend
+  // HTTP API via the notifications outbox. "smtp" was accepted before but never had a transport (messages were silently
+  // dropped), so it is refused with an explicit message instead of pretending to deliver.
+  MAIL_MODE: z.enum(['capture', 'resend'], {
+    error: () => 'MAIL_MODE must be capture or resend ("smtp" has no transport and is not supported)',
+  }).default('capture'),
   MAIL_FROM: z.string().default('no-reply@ucoex.local'),
+  MAIL_REPLY_TO: z.string().optional().default(''),
+  RESEND_API_KEY: z.string().optional().default(''),
+  RESEND_API_URL: z.string().url().default('https://api.resend.com'),
   // Private object storage (S3 API). Local: SeaweedFS in Docker. Production: the provider's Mumbai storage (B23, CORP-04).
   S3_ENDPOINT: z.string().default('http://localhost:58333'),
   S3_REGION: z.string().default('ap-south-1'),
@@ -33,6 +41,14 @@ const schema = z.object({
 });
 
 export type AppConfig = z.infer<typeof schema>;
+
+/** "Name <local@domain>" or "local@domain". */
+const MAIL_FROM_RE = /^(?:[^<>@\r\n]{1,80} <[^<>@\s]+@[^<>@\s]+\.[A-Za-z]{2,}>|[^<>@\s]+@[^<>@\s]+\.[A-Za-z]{2,})$/;
+
+/** The public web origin used in e-mail links: the first entry of WEB_ORIGIN, without a trailing slash. */
+export function webBaseUrl(config: Pick<AppConfig, 'WEB_ORIGIN'>): string {
+  return config.WEB_ORIGIN.split(',')[0]!.trim().replace(/\/+$/, '');
+}
 
 function loadDotEnv(): void {
   const candidates = [path.resolve(process.cwd(), '.env'), path.resolve(__dirname, '../../../../.env')];
@@ -55,6 +71,17 @@ export function loadConfig(overrides: Partial<Record<keyof AppConfig, string>> =
   }
   if ((parsed.data.APP_ENV === 'staging') && (!parsed.data.JWT_PRIVATE_KEY_PEM || !parsed.data.JWT_PUBLIC_KEY_PEM)) {
     throw new Error('Invalid configuration: staging requires JWT keys from the secret manager');
+  }
+  if (parsed.data.MAIL_MODE === 'resend') {
+    if (!/^re_[A-Za-z0-9_]{8,}$/.test(parsed.data.RESEND_API_KEY)) {
+      throw new Error('Invalid configuration: MAIL_MODE=resend requires RESEND_API_KEY (from the secret manager, never the web app)');
+    }
+    if (!MAIL_FROM_RE.test(parsed.data.MAIL_FROM) || /\.(local|test|invalid|example)>?$/i.test(parsed.data.MAIL_FROM)) {
+      throw new Error('Invalid configuration: MAIL_MODE=resend requires MAIL_FROM on a domain verified in Resend, e.g. "Bharat UCO Exchange <no-reply@mail.example.in>"');
+    }
+    if (parsed.data.APP_ENV !== 'test' && !parsed.data.RESEND_API_URL.startsWith('https://')) {
+      throw new Error('Invalid configuration: RESEND_API_URL must use https outside tests');
+    }
   }
   if (parsed.data.APP_ENV === 'staging' && parsed.data.ENFORCE_COUNSEL_CONFIRMATION !== 'true') {
     throw new Error('Invalid configuration: staging must enforce counsel-confirmed checklists (ENFORCE_COUNSEL_CONFIRMATION=true)');

@@ -12,6 +12,7 @@ export const JOB_QUEUES = [
   'deal-non-response', // daily: dispatch with no receipt after P-03 days → flag + non_response dispute; no status change, no accrual
   'deal-reservation-alert', // daily: accepted and not dispatched after P-09 days → flag only; never releases
   'claim-window-close', // hourly: completion check of quantity_final deals (§9.7); deadlines never accrue anything
+  'send-notification-email', // every minute: retries due e-mails and recovers stale claims (§16.9); first attempt is on the event
 ] as const;
 
 export type JobQueue = (typeof JOB_QUEUES)[number];
@@ -26,6 +27,7 @@ export const JOB_SCHEDULES: Record<JobQueue, string> = {
   'inventory-mass-balance': '0 3 * * *', // 03:00 IST, with the nightly integrity window (§16.9)
   'deal-version-expiry': '25 * * * *', // hourly
   'deal-non-response': '10 2 * * *', // 02:10 IST
+  'send-notification-email': '* * * * *', // every minute
   'deal-reservation-alert': '20 2 * * *', // 02:20 IST
   'claim-window-close': '35 * * * *', // hourly
 };

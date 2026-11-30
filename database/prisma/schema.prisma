@@ -42,9 +42,39 @@ model User {
   staffRoles     PlatformStaffRole[]  @relation("staff_user")
   staffConflicts StaffConflict[]      @relation("conflict_user")
   recoveryCodes  UserRecoveryCode[]
+  notifications  Notification[]
 
   @@index([status])
   @@map("users")
+}
+
+/// E-mail outbox (v3.2 §12 notifications, §16.9 send-notification-email). Recipient and payload are encrypted; the payload is
+/// cleared when the message reaches a final state. Application role: no delete.
+model Notification {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  userId            String?   @map("user_id") @db.Uuid
+  type              String
+  channel           String    @default("email")
+  recipientEnc      String    @map("recipient_enc")
+  recipientHash     String    @map("recipient_hash")
+  payloadEnc        String?   @map("payload_enc")
+  status            String    @default("queued")
+  attempts          Int       @default(0)
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lockedUntil       DateTime? @map("locked_until") @db.Timestamptz(6)
+  provider          String?
+  providerMessageId String?   @map("provider_message_id")
+  lastError         String?   @map("last_error")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
+  failedAt          DateTime? @map("failed_at") @db.Timestamptz(6)
+  readAt            DateTime? @map("read_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt], map: "notifications_user_read_idx")
+  @@index([recipientHash, createdAt], map: "notifications_recipient_idx")
+  @@map("notifications")
 }
 
 model UserSession {

@@ -18,6 +18,8 @@ const EXPECTED_PUBLIC = new Set([
   'POST /api/v1/auth/password/forgot',
   'POST /api/v1/auth/password/reset',
   'GET /api/v1/auth/health',
+  'GET /api/v1/health', // liveness
+  'GET /api/v1/health/ready', // readiness: database check, no secrets
 ]);
 
 function collectRoutes(): RouteDef[] {

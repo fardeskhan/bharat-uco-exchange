@@ -11,7 +11,7 @@ import { CosmyLogo, Icon } from './icons';
 // App shell (UX-2): dark navy sidebar with the COSMY mark and role-aware navigation, and a top bar with search,
 // notifications, help and the organization profile. Below 1024px the sidebar becomes a drawer.
 
-const PUBLIC = ['/', '/login', '/register', '/verify-email', '/invite'];
+const PUBLIC = ['/', '/login', '/register', '/verify-email', '/invite', '/forgot-password', '/reset-password'];
 
 export function ShellSwitch({ children }: { children: ReactNode }) {
   const pathname = usePathname();

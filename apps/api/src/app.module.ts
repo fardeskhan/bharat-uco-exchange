@@ -54,6 +54,7 @@ import { AuthGuard, IpRateLimitGuard, PolicyGuard } from './platform/guards';
 import { IdempotencyInterceptor } from './platform/idempotency.interceptor';
 import { JobsService } from './platform/jobs.service';
 import { MailService } from './platform/mail.service';
+import { HealthController } from './platform/health.controller';
 import { PrismaService } from './platform/prisma.service';
 import { RateLimitService } from './platform/rate-limit.service';
 import { TokenService } from './platform/token.service';
@@ -70,7 +71,7 @@ export class AppModule {
         AdminVerificationController, AdminFilesController, FraudFlagsController, AdminOnboardingController,
         CollectionsController, CollectionExportsController, AdminCollectionsController, CollectionSettlementsController, SettlementsController,
         StorageController, LotsController, AdminInventoryController, OffersController, MarketplaceController,
-        DealsController, DealSettlementsController, CommissionController, AdminCommissionController,
+        DealsController, DealSettlementsController, CommissionController, AdminCommissionController, HealthController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
