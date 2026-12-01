@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/platform/config';
 import { MAX_ATTEMPTS, MailService } from '../src/platform/mail.service';
 import { renderMail } from '../src/platform/mail-templates';
+import { PrismaService } from '../src/platform/prisma.service';
 import { http as api, ip, PASSWORD, startApp, TestCtx, uniqueEmail } from './helpers';
 import { testEnv } from './env';
 
@@ -140,6 +141,23 @@ describe('E-mail delivery through Resend (§16.9)', () => {
     row = await rowFor(email, 'verify_email');
     expect([row.status, row.attempts, row.payloadEnc]).toEqual(['sent', 2, null]);
     expect(received[0]!.headers['idempotency-key']).toBe(received[1]!.headers['idempotency-key']);
+  });
+
+  it('a transactional (outbox) message is only delivered by the job after its transaction commits, and is retried like any other', async () => {
+    const to = uniqueEmail('outbox');
+    const prisma = ctx.app.get(PrismaService);
+    const id = await prisma.$transaction((tx) => mail.enqueue(tx, { to, template: 'dispute_opened', data: { ref: 'ab12cd34', category: 'quantity', subject: 'deal' } }));
+    expect(received).toHaveLength(0); // nothing is sent inside the business transaction
+    reply(503, { name: 'service_unavailable' });
+    expect(await mail.runDelivery(new Date())).toMatchObject({ attempted: 1, retrying: 1 });
+    let row = await ctx.owner.notification.findUniqueOrThrow({ where: { id } });
+    expect([row.status, row.attempts, row.lastError]).toEqual(['queued', 1, 'http_503:service_unavailable']);
+    expect(await mail.runDelivery(new Date(Date.now() + 61_000))).toMatchObject({ attempted: 1, sent: 1 });
+    row = await ctx.owner.notification.findUniqueOrThrow({ where: { id } });
+    expect([row.status, row.attempts, row.payloadEnc]).toEqual(['sent', 2, null]);
+    expect(received.map((r) => [r.body.to[0], r.body.tags[0]!.value, r.headers['idempotency-key']]))
+      .toEqual([[to, 'dispute_opened', `notification-${id}`], [to, 'dispute_opened', `notification-${id}`]]);
+    expect(received[1]!.body.subject).toBe('Dispute ab12cd34 opened | Bharat UCO Exchange');
   });
 
   it('a permanent rejection (422) fails at once, is never retried and keeps no payload', async () => {

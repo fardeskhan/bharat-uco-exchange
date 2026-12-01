@@ -5,7 +5,7 @@ import type { Tx } from '../../platform/prisma.service';
 import { ActionRegistry, StaleActionError } from '../admin/actions/action-registry';
 import { EligibilityService } from '../admin/actions/eligibility.service';
 import { SettingsService } from '../settings/settings.service';
-import { COMMISSION_CATEGORIES, DisputesService, Effects, OUTCOMES, Outcome } from './disputes.service';
+import { COMMISSION_CATEGORIES, DisputesService, Effects, istDay, OUTCOMES, Outcome } from './disputes.service';
 
 // M6 maker-checker actions (v3.2 §5.4):
 // - "Dispute resolution, any outcome": maker Compliance (Finance for commission disputes); checker Super Admin, Independent
@@ -83,6 +83,7 @@ export class DisputeActions implements OnModuleInit {
         const u = await this.disputes.move(ctx.tx, d, 'resolve', { outcome: p.outcome, outcomeRationale: p.rationale, resolvedAt: now,
           appealDeadline: new Date(now.getTime() + days * 86400_000), adminActionId: ctx.action.id,
           resolution: { outcome: p.outcome, effects: p.effects, evidence_refs: p.evidence_refs, done } as object }, ctx.req, { outcome: p.outcome, done });
+        await this.disputes.notify(ctx.tx, u, 'dispute_resolved', { outcome: p.outcome.replace(/_/g, ' '), appeal_deadline: istDay(u.appealDeadline!) }, undefined, ctx.req);
         return { dispute_id: u.id, status: u.status, outcome: u.outcome, appeal_deadline: u.appealDeadline, done };
       },
       onReject: async (ctx, p) => {
@@ -135,6 +136,8 @@ export class DisputeActions implements OnModuleInit {
           ? { outcome: p.outcome, outcomeRationale: p.rationale, resolution: { ...(d.resolution as object ?? {}), appeal: { outcome: p.outcome, effects: p.effects, done } } as object }
           : {}) }, ctx.req, { decision: p.decision, appeals_decided: r.count, done });
         await this.disputes.releaseHolds(ctx.tx, u, ctx.req);
+        await this.disputes.notify(ctx.tx, u, 'dispute_appeal_decided', { decision: p.decision === 'changed' ? `outcome changed to ${p.outcome}` : 'original outcome upheld' },
+          undefined, ctx.req);
         return { dispute_id: u.id, status: u.status, decision: p.decision, outcome: u.outcome, done };
       },
     });

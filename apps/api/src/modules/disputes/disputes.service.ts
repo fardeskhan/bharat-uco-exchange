@@ -6,6 +6,7 @@ import * as crypto from 'node:crypto';
 import { AuditService } from '../../platform/audit.service';
 import { AppError, Errors } from '../../platform/errors';
 import { raiseFlag } from '../../platform/flag-writer';
+import { MailService } from '../../platform/mail.service';
 import { PrismaService, Tx } from '../../platform/prisma.service';
 import type { AppRequest, OrgContext } from '../../platform/request';
 import { CollectionsService } from '../collections/collections.service';
@@ -41,13 +42,15 @@ export interface Effects {
 }
 
 const DAY = 86400_000;
+/** The calendar day in India for e-mails (no time zone ambiguity for the reader). */
+export const istDay = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
 @Injectable()
 export class DisputesService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly settings: SettingsService,
     private readonly determinations: DeterminationService, private readonly fulfilment: DealFulfilmentService,
     private readonly collections: CollectionsService, private readonly inventory: InventoryService, private readonly finance: FinanceService,
-    private readonly eligibility: EligibilityService) {}
+    private readonly eligibility: EligibilityService, private readonly mail: MailService) {}
 
   // ───────── helpers ─────────
 
@@ -133,6 +136,35 @@ export class DisputesService {
       appeals: { orderBy: { createdAt: 'asc' } } } });
   }
 
+  // ───────── notifications (transactional outbox; delivered by send-notification-email with retries) ─────────
+
+  /** E-mails the owners of the given organizations (default: every party) inside the caller's transaction, and audits it. */
+  async notify(tx: Tx, d: Dispute, template: string, extra: Record<string, string> = {}, orgIds?: string[], req?: AppRequest) {
+    const orgs = orgIds ?? await this.partiesOf(tx, d);
+    const role = await tx.role.findFirst({ where: { code: 'org_owner' }, select: { id: true } });
+    if (!role || orgs.length === 0) return 0;
+    const owners = await tx.organizationMember.findMany({ where: { orgId: { in: orgs }, status: 'active', removedAt: null, roleId: role.id },
+      include: { user: { select: { email: true } } } });
+    const emails = [...new Set(owners.map((o) => o.user?.email).filter((x): x is string => Boolean(x)))];
+    const data = { ref: d.id.slice(0, 8), category: d.category.replace(/_/g, ' '), subject: d.subjectType, ...extra };
+    for (const to of emails) await this.mail.enqueue(tx, { to, template, data });
+    await this.audit.write(tx, { action: 'dispute.notified', resourceType: 'dispute', resourceId: d.id, after: { template, recipients: emails.length } }, req);
+    return emails.length;
+  }
+
+  private async notifyStaff(tx: Tx, d: Dispute, template: string, extra: Record<string, string>) {
+    const role = await tx.role.findFirst({ where: { code: 'super_admin' }, select: { id: true } });
+    if (!role) return 0;
+    const grants = await tx.platformStaffRole.findMany({ where: { roleId: role.id, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      select: { userId: true } });
+    const users = await tx.user.findMany({ where: { id: { in: grants.map((g) => g.userId) }, status: 'active' }, select: { email: true } });
+    const data = { ref: d.id.slice(0, 8), category: d.category.replace(/_/g, ' '), subject: d.subjectType, ...extra };
+    for (const u of users) await this.mail.enqueue(tx, { to: u.email, template, data });
+    await this.audit.write(tx, { action: 'dispute.notified', resourceType: 'dispute', resourceId: d.id, after: { template, recipients: users.length, audience: 'super_admin' },
+      actorUserId: null });
+    return users.length;
+  }
+
   // ───────── participant (§13.10) ─────────
 
   /** POST /disputes: deal (quantity, non_delivery, other, commission_*) and commission obligation disputes. */
@@ -196,6 +228,7 @@ export class DisputesService {
         await tx.commissionObligation.updateMany({ where: { dealId }, data: { disputeHold: true } });
         await this.audit.write(tx, { action: 'deal.hold_set', resourceType: 'deal', resourceId: dealId, after: { dispute_id: d.id } }, req);
       }
+      await this.notify(tx, d, 'dispute_opened', {}, undefined, req);
       return this.view((await this.detail(tx, d.id))!, false);
     });
   }
@@ -252,6 +285,7 @@ export class DisputesService {
       if (ctx.roleCode !== 'org_owner') throw Errors.forbidden('The organization owner withdraws a dispute.');
       const u = await this.move(tx, d, 'withdraw', { closedAt: new Date() }, req, { reason });
       await this.releaseHolds(tx, u, req);
+      await this.notify(tx, u, 'dispute_withdrawn', {}, undefined, req);
       return this.view(u, false);
     });
   }
@@ -275,6 +309,7 @@ export class DisputesService {
       await tx.disputeEvidence.create({ data: { id: crypto.randomUUID(), disputeId: d.id, kind: 'appeal', orgId: ctx.orgId, userId, comment: input.grounds } });
       const u = d.status === 'resolved' ? await this.move(tx, d, 'appeal', {}, req, { appellant_org_id: ctx.orgId })
         : (await this.audit.write(tx, { action: 'dispute.appealed', resourceType: 'dispute', resourceId: d.id, after: { appellant_org_id: ctx.orgId } }, req), d);
+      await this.notify(tx, u, 'dispute_appealed', {}, undefined, req);
       return this.view((await this.detail(tx, u.id))!, false);
     });
   }
@@ -307,7 +342,9 @@ export class DisputesService {
     return this.prisma.$transaction(async (tx) => {
       const d = await this.lock(tx, id);
       await this.assertReviewer(tx, d, userId);
-      return this.view(await this.move(tx, d, 'claim', { assignedTo: userId, claimedAt: new Date() }, req, { assigned_to: userId }), true);
+      const u = await this.move(tx, d, 'claim', { assignedTo: userId, claimedAt: new Date() }, req, { assigned_to: userId });
+      await this.notify(tx, u, 'dispute_under_review', {}, undefined, req);
+      return this.view(u, true);
     });
   }
 
@@ -319,8 +356,11 @@ export class DisputesService {
       const now = new Date();
       const days = await this.settings.getInt('dispute_party_response_days', now, tx);
       await tx.disputeEvidence.create({ data: { id: crypto.randomUUID(), disputeId: d.id, kind: 'info_request', orgId: null, userId, comment: input.message } });
-      return this.view(await this.move(tx, d, 'request_info', { requestedFromOrgId: input.org_id, partyResponseDueAt: new Date(now.getTime() + days * DAY),
-        partyResponseMissedAt: null }, req, { requested_from_org_id: input.org_id }), true);
+      const due = new Date(now.getTime() + days * DAY);
+      const u = await this.move(tx, d, 'request_info', { requestedFromOrgId: input.org_id, partyResponseDueAt: due,
+        partyResponseMissedAt: null }, req, { requested_from_org_id: input.org_id });
+      await this.notify(tx, u, 'dispute_info_requested', { due: istDay(due) }, [input.org_id], req);
+      return this.view(u, true);
     });
   }
 
@@ -338,8 +378,10 @@ export class DisputesService {
       await tx.disputeNotice.create({ data: { id: crypto.randomUUID(), disputeId: d.id, aggregatorOrgId: r.aggregatorOrgId, proposedTreatment: input.proposed_treatment,
         notice: input.notice, issuedBy: userId, responseDueAt: due } });
       await tx.disputeEvidence.create({ data: { id: crypto.randomUUID(), disputeId: d.id, kind: 'notice', orgId: null, userId, comment: input.notice } });
-      return this.view(await this.move(tx, d, 'request_info', { requestedFromOrgId: r.aggregatorOrgId, partyResponseDueAt: due, partyResponseMissedAt: null }, req,
-        { notice: input.proposed_treatment, aggregator_org_id: r.aggregatorOrgId }), true);
+      const u = await this.move(tx, d, 'request_info', { requestedFromOrgId: r.aggregatorOrgId, partyResponseDueAt: due, partyResponseMissedAt: null }, req,
+        { notice: input.proposed_treatment, aggregator_org_id: r.aggregatorOrgId });
+      await this.notify(tx, u, 'dispute_aggregator_notice', { due: istDay(due), treatment: input.proposed_treatment.replace(/_/g, ' ') }, [r.aggregatorOrgId], req);
+      return this.view(u, true);
     });
   }
 
@@ -606,6 +648,7 @@ export class DisputesService {
         await raiseFlag(tx, this.audit, { ruleCode: 'dispute_sla_breached', severity: 'medium', resourceType: 'dispute', resourceId: d.id, orgId: null,
           details: { sla_due_at: d.slaDueAt.toISOString(), status: d.status, escalate_to: 'super_admin' } });
         await this.audit.write(tx, { action: 'dispute.sla_breached', resourceType: 'dispute', resourceId: d.id, after: { status: d.status }, actorUserId: null });
+        await this.notifyStaff(tx, d, 'dispute_sla_breached', { status: d.status.replace(/_/g, ' ') });
         out.sla_breached++;
       });
     }

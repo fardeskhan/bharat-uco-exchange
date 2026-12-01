@@ -1,6 +1,8 @@
 import { DISPUTE_LIFECYCLE, statusChanges } from '@ucoex/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DisputesService } from '../src/modules/disputes/disputes.service';
+import { MailService } from '../src/platform/mail.service';
+import { PrismaService } from '../src/platform/prisma.service';
 import { http, newStaff, reauth, StaffSession, startApp, TestCtx } from './helpers';
 import { acceptedDeal, API, B, dispatch, receive, S, tradeWorld, TradeWorld } from './helpers-deal';
 import { as, confirmedRecord, evidenceFile } from './helpers-m2';
@@ -293,6 +295,62 @@ describe('M6 collection dispute: §10.4 correction and §10.5 inventory', () => 
     // It appears in the collection-corrections report as its own line (never netted).
     const rep = await http(ctx).get(`${API}/admin/reports/collection-corrections`).set({ Authorization: `Bearer ${t.sa.token}` });
     expect(rep.body.rows.some((x: { correction_kind: string; dispute_id: string }) => x.correction_kind === 'cross_lot' && x.dispute_id === c.disputeId)).toBe(true);
+  });
+});
+
+describe('M6 dispute e-mail notifications (transactional outbox)', () => {
+  it('claim, information request, resolution and appeal queue e-mails to the right owners in the same transaction; capture mode never delivers', async () => {
+    const mail = ctx.app.get(MailService);
+    const { disputeId } = await quantityDispute();
+    await claimed(disputeId);
+    const rows = await ctx.owner.notification.findMany({ where: { type: 'dispute_under_review' } });
+    expect(rows.length).toBeGreaterThanOrEqual(2); // buyer and seller owners
+    expect(rows.every((r) => ['queued', 'captured'].includes(r.status))).toBe(true);
+    await staff(t.compliance, `/admin/disputes/${disputeId}/request-info`, { org_id: t.agg.id, message: 'Send the dispatch slip.' });
+    const run = await mail.runDelivery(new Date());
+    expect(run.attempted).toBeGreaterThanOrEqual(3);
+    const seller = mail.lastTo(t.aggOwner.email.toLowerCase(), 'dispute_info_requested');
+    expect([seller?.data.ref, Boolean(seller?.data.due)]).toEqual([disputeId.slice(0, 8), true]);
+    expect(mail.lastTo(t.buyerOwner.email.toLowerCase(), 'dispute_info_requested')).toBeUndefined(); // only the party asked
+    const done = await ctx.owner.notification.findMany({ where: { type: { in: ['dispute_under_review', 'dispute_info_requested'] }, status: 'captured' } });
+    expect(done.length).toBeGreaterThanOrEqual(3);
+    expect(done.every((n) => n.payloadEnc === null && n.providerMessageId === null)).toBe(true); // nothing delivered, nothing kept
+    expect(await ctx.owner.auditLog.count({ where: { action: 'dispute.notified', resourceId: disputeId } })).toBeGreaterThanOrEqual(2);
+
+    const file = await sellerEvidence(disputeId);
+    const p = await staff(t.compliance, `/admin/disputes/${disputeId}/propose`, { outcome: 'adjusted', rationale: 'Weighbridge evidence supports 950 kg.',
+      evidence_refs: [file], effects: { determination: { final_qty_kg: '950' } }, reason: 'Resolve' });
+    expect((await approve(p.body.id)).status).toBe(200);
+    await mail.runDelivery(new Date());
+    const resolved = mail.lastTo(t.buyerOwner.email.toLowerCase(), 'dispute_resolved');
+    expect([resolved?.data.outcome, Boolean(resolved?.data.appeal_deadline)]).toEqual(['adjusted', true]);
+  });
+
+  it('an e-mail queued in a transaction that rolls back never exists; an unrenderable message fails without keeping its payload', async () => {
+    const mail = ctx.app.get(MailService);
+    const before = await ctx.owner.notification.count();
+    await expect(ctx.app.get(PrismaService).$transaction(async (tx) => {
+      await mail.enqueue(tx, { to: 'rollback@example.test', template: 'dispute_opened', data: { ref: 'abc', category: 'quantity', subject: 'deal' } });
+      throw new Error('business change failed');
+    })).rejects.toThrow('business change failed');
+    expect(await ctx.owner.notification.count()).toBe(before);
+    await expect(ctx.app.get(PrismaService).$transaction((tx) => mail.enqueue(tx, { to: 'x@example.test', template: 'dispute_opened', data: {} })))
+      .rejects.toThrow(); // a missing field fails loudly before anything is queued
+    // A stored message that cannot be rendered any more ends as failed, with the error logged and the payload cleared.
+    const id = await ctx.app.get(PrismaService).$transaction((tx) => mail.enqueue(tx, { to: 'bad@example.test', template: 'dispute_opened',
+      data: { ref: 'abc', category: 'quantity', subject: 'deal' } }));
+    await ctx.owner.notification.update({ where: { id }, data: { type: 'no_such_template' } });
+    await mail.runDelivery(new Date());
+    const n = await ctx.owner.notification.findUniqueOrThrow({ where: { id } });
+    expect([n.status, n.lastError, n.payloadEnc]).toEqual(['failed', 'render_failed', null]);
+  });
+
+  it('an SLA breach alerts the Super Admins by e-mail (flag only, nothing decided)', async () => {
+    const { disputeId } = await quantityDispute();
+    await ctx.owner.dispute.update({ where: { id: disputeId }, data: { slaDueAt: new Date(Date.now() - 1000) } });
+    await ctx.app.get(DisputesService).runDeadlines(new Date());
+    await ctx.app.get(MailService).runDelivery(new Date());
+    expect(ctx.app.get(MailService).lastTo(t.sa.email.toLowerCase(), 'dispute_sla_breached')?.data.ref).toBe(disputeId.slice(0, 8));
   });
 });
 
