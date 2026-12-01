@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import jsQR from 'jsqr';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AcademyService } from '../src/modules/academy/academy.service';
 import { AcademyPaymentsService } from '../src/modules/academy-payments/academy-payments.service';
 import { AcademyGatewayProvider, CaptureGateway } from '../src/modules/academy-payments/gateway';
 import { http, newStaff, newUser, reauth, StaffSession, startApp, TestCtx } from './helpers';
@@ -47,6 +49,28 @@ async function paidStudent(prefix: string) {
   expect([v.status, v.body.enrollment_status]).toEqual([200, 'active']);
   const txn = await ctx.owner.coursePaymentTransaction.findUniqueOrThrow({ where: { gatewayPaymentId: pay.razorpay_payment_id } });
   return { s, enrollmentId: c.body.enrollment_id as string, orderId: c.body.payment.order_id as string, pay, txn };
+}
+/** Reads the QR squares drawn in a certificate PDF (uncompressed vector `re` operators), rasterises them and decodes with jsQR. */
+function decodePdfQr(pdf: Buffer): string | null {
+  const rects = [...pdf.toString('latin1').matchAll(/^([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re$/gm)].map((m) => m.slice(1, 5).map(Number));
+  if (!rects.length) return null;
+  const m = rects[0]![2]!;
+  const x0 = Math.min(...rects.map((r) => r[0]!));
+  const top = Math.max(...rects.map((r) => r[1]! + m));
+  const n = Math.round((Math.max(...rects.map((r) => r[0]! + m)) - x0) / m);
+  const quiet = 4;
+  const px = 4;
+  const side = (n + 2 * quiet) * px;
+  const img = new Uint8ClampedArray(side * side * 4).fill(255);
+  for (const [x, y] of rects) {
+    const c = Math.round((x! - x0) / m) + quiet;
+    const r = Math.round((top - (y! + m)) / m) + quiet;
+    for (let dy = 0; dy < px; dy++) for (let dx = 0; dx < px; dx++) {
+      const i = ((r * px + dy) * side + (c * px + dx)) * 4;
+      img[i] = 0; img[i + 1] = 0; img[i + 2] = 0;
+    }
+  }
+  return jsQR(img, side, side)?.data ?? null;
 }
 function webhook(event: string, payload: Record<string, unknown>) {
   const w = gw.webhook(event, payload);
@@ -193,6 +217,16 @@ describe('Learning, server-scored assessment and certificate (§8.1–8.2)', () 
     const cert = await ctx.owner.academyCertificate.findUniqueOrThrow({ where: { id: e.body.certificate.id } });
     expect(createHash('sha256').update(pdf.body as Buffer).digest('hex')).toBe(cert.pdfSha256);
     await expect(ctx.appDb.academyCertificate.update({ where: { id: cert.id }, data: { holderNameSnapshot: 'Someone else' } })).rejects.toThrow(/CERTIFICATE_GUARD/);
+    // §8.2 QR: new certificates use layout 2; the QR drawn in the PDF itself decodes to the public verification URL.
+    expect(cert.pdfLayout).toBe(2);
+    await expect(ctx.appDb.academyCertificate.update({ where: { id: cert.id }, data: { pdfLayout: 1 } })).rejects.toThrow(/CERTIFICATE_GUARD/);
+    const decoded = decodePdfQr(pdf.body as Buffer);
+    expect(decoded).toMatch(new RegExp(`^https?://[^/]+/verify/${code}$`));
+    // Layout 1 (certificates issued before the QR) still renders byte-for-byte as before: no drawing, so their stored hashes verify.
+    const svc = ctx.app.get(AcademyService);
+    const legacy = svc.certificatePdf({ holder: cert.holderNameSnapshot, course: cert.courseTitleSnapshot, issuedAt: cert.issuedAt, code, layout: 1 });
+    expect([decodePdfQr(legacy), legacy.toString('latin1').includes(' re\n')]).toEqual([null, false]);
+    expect(svc.certificatePdf({ holder: cert.holderNameSnapshot, course: cert.courseTitleSnapshot, issuedAt: cert.issuedAt, code, layout: 2 }).equals(pdf.body as Buffer)).toBe(true);
 
     // Revocation is maker-checker; the certificate still verifies, as Revoked (§8.2).
     const rv = await post(admin, `/admin/academy/certificates/${enrollmentId}/revoke`, { reason: 'Synthetic: identity mismatch found' });

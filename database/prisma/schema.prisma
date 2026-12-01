@@ -1787,6 +1787,8 @@ model AcademyCertificate {
   courseTitleSnapshot     String    @map("course_title_snapshot")
   issuedAt                DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
   pdfSha256               String    @map("pdf_sha256")
+  /// 1 = text only (issued before the QR code); 2 = text plus a QR code of the verification URL. Fixed at issue.
+  pdfLayout               Int       @default(1) @map("pdf_layout")
   status                  String    @default("valid")
   statusBeforeSuspension  String?   @map("status_before_suspension")
   suspendedAt             DateTime? @map("suspended_at") @db.Timestamptz(6)

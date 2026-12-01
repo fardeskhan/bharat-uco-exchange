@@ -5,6 +5,7 @@ import { AuditService } from '../../platform/audit.service';
 import { APP_CONFIG, AppConfig, webBaseUrl } from '../../platform/config';
 import { AppError, Errors } from '../../platform/errors';
 import { renderPdf } from '../../platform/pdf';
+import { qrModules } from '../../platform/qr';
 import { PrismaService, Tx } from '../../platform/prisma.service';
 import type { AppRequest } from '../../platform/request';
 import { AcademyPaymentsService } from '../academy-payments/academy-payments.service';
@@ -19,6 +20,8 @@ const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const CERTIFICATE_WORDING = 'Bharat UCO Academy Completion Certificate, issued by COSMY Group. This certificate confirms completion of a COSMY Group '
   + 'training programme. It is not a government licence, registration or statutory certification, and it does not by itself authorise anyone '
   + 'to collect, transport, store or trade used cooking oil.';
+/** The layout new certificates are issued with (2 = with the QR code, §8.2). Issued certificates keep their own. */
+const CERTIFICATE_LAYOUT = 2;
 const ACCESS = ['active', 'completed'];
 const MIN_READ_SHARE = 0.5; // §8.1: default 50% of the estimated time
 const VIDEO_DONE_SHARE = 0.9;
@@ -334,17 +337,22 @@ export class AcademyService {
     const id = crypto.randomUUID();
     const code = verificationCode();
     const issuedAt = new Date();
-    const pdf = this.certificatePdf({ holder: user.name, course: e.course.title, issuedAt, code });
+    const pdf = this.certificatePdf({ holder: user.name, course: e.course.title, issuedAt, code, layout: CERTIFICATE_LAYOUT });
     await tx.academyCertificate.create({ data: { id, enrollmentId, userId: e.userId, verificationCode: code, holderNameSnapshot: user.name,
-      courseTitleSnapshot: e.course.title, issuedAt, pdfSha256: createHash('sha256').update(pdf).digest('hex') } });
+      courseTitleSnapshot: e.course.title, issuedAt, pdfSha256: createHash('sha256').update(pdf).digest('hex'), pdfLayout: CERTIFICATE_LAYOUT } });
     await this.audit.write(tx, { action: 'certificate.issued', resourceType: 'academy_certificate', resourceId: id, after: { enrollment_id: enrollmentId } }, req);
     return true;
   }
 
-  /** Deterministic: the same certificate always renders the same bytes, so the stored SHA-256 proves a download is authentic. */
-  certificatePdf(c: { holder: string; course: string; issuedAt: Date; code: string }): Buffer {
+  /**
+   * Deterministic: the same certificate always renders the same bytes, so the stored SHA-256 proves a download is authentic.
+   * Layout 1: text only (certificates issued before the QR code). Layout 2: the same text plus a QR code of the verification URL.
+   */
+  certificatePdf(c: { holder: string; course: string; issuedAt: Date; code: string; layout: number }): Buffer {
     const day = new Date(c.issuedAt.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
     const url = `${webBaseUrl(this.config)}/verify/${c.code}`;
+    // Top right of page 1, clear of the text column; the page is white, so the margin around it is the QR quiet zone.
+    const qr = c.layout >= 2 ? { qr: { modules: qrModules(url), x: 425, top: 792, size: 120 } } : {};
     return renderPdf(`Certificate ${c.code}`, [
       { text: 'Bharat UCO Academy', bold: true, size: 18 }, { text: '' },
       { text: 'Completion Certificate', bold: true, size: 14 }, { text: '' },
@@ -353,14 +361,14 @@ export class AcademyService {
       { text: `Issued on ${day} (IST). Verification code ${c.code}.` },
       { text: `Verify at ${url} — the verification page is the authority, not this PDF.` }, { text: '' },
       ...CERTIFICATE_WORDING.match(/.{1,95}(\s|$)/g)!.map((t) => ({ text: t.trim(), size: 8 })),
-    ]);
+    ], qr);
   }
 
   async certificateFile(userId: string, certificateId: string) {
     const c = await this.prisma.academyCertificate.findUnique({ where: { id: certificateId } });
     if (!c || c.userId !== userId) throw Errors.notFound();
     if (c.status === 'revoked') throw Errors.business('CERTIFICATE_REVOKED', 'This certificate has been revoked.');
-    const pdf = this.certificatePdf({ holder: c.holderNameSnapshot, course: c.courseTitleSnapshot, issuedAt: c.issuedAt, code: c.verificationCode });
+    const pdf = this.certificatePdf({ holder: c.holderNameSnapshot, course: c.courseTitleSnapshot, issuedAt: c.issuedAt, code: c.verificationCode, layout: c.pdfLayout });
     if (createHash('sha256').update(pdf).digest('hex') !== c.pdfSha256) throw new AppError(500, 'CERTIFICATE_INTEGRITY', 'The certificate could not be reproduced.');
     return { pdf, filename: `certificate-${c.verificationCode}.pdf` };
   }

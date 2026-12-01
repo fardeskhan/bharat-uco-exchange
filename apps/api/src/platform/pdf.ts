@@ -17,7 +17,22 @@ function esc(s: string): string {
   return ascii(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 }
 
-export function renderPdf(title: string, lines: PdfLine[]): Buffer {
+/** A square matrix of dark modules drawn on the first page (vector squares, so it is exact and deterministic). */
+export interface PdfQr { modules: boolean[][]; x: number; top: number; size: number }
+
+function qrOps(q: PdfQr): string {
+  const n = q.modules.length;
+  const m = q.size / n;
+  const f = (v: number) => (Math.round(v * 1000) / 1000).toString();
+  const ops = ['q', '0 0 0 rg'];
+  q.modules.forEach((row, r) => row.forEach((dark, c) => {
+    if (dark) ops.push(`${f(q.x + c * m)} ${f(q.top - (r + 1) * m)} ${f(m)} ${f(m)} re`);
+  }));
+  ops.push('f', 'Q');
+  return ops.join('\n');
+}
+
+export function renderPdf(title: string, lines: PdfLine[], opts: { qr?: PdfQr } = {}): Buffer {
   const pages: PdfLine[][] = [];
   for (let i = 0; i < Math.max(lines.length, 1); i += LINES_PER_PAGE) pages.push(lines.slice(i, i + LINES_PER_PAGE));
   const objects: string[] = [];
@@ -36,6 +51,7 @@ export function renderPdf(title: string, lines: PdfLine[]): Buffer {
       y -= LINE_H;
     }
     ops.push(`/F1 8 Tf 1 0 0 1 ${MARGIN} ${MARGIN - 20} Tm (${esc(`${title} - page ${pi + 1} of ${pages.length}`)}) Tj`, 'ET');
+    if (pi === 0 && opts.qr) ops.push(qrOps(opts.qr));
     const stream = ops.join('\n');
     const content = add(`<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`);
     pageIds.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 ${font} 0 R /F2 ${fontBold} 0 R >> >> /Contents ${content} 0 R >>`));
