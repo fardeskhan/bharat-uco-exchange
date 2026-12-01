@@ -16,6 +16,7 @@ export const JOB_QUEUES = [
   'commission-reconciliation', // nightly: R1–R5 (§9.8 (d), §9.12); any difference raises a high flag, nothing is auto-corrected
   'dispute-deadlines', // hourly: SLA breach, evidence overdue (P-05), missed party response (P-04) — flags only, never a decision (AUD-03)
   'dispute-close', // hourly: resolved disputes past the B10 appeal window close; holds are released
+  'integrity-nightly', // nightly: R1–R5, D1–D3 and mass balance together (§16.9, §19.6 criterion 5); flags only, nothing auto-corrected
 ] as const;
 
 export type JobQueue = (typeof JOB_QUEUES)[number];
@@ -34,6 +35,7 @@ export const JOB_SCHEDULES: Record<JobQueue, string> = {
   'commission-reconciliation': '15 3 * * *', // 03:15 IST, in the nightly integrity window
   'dispute-deadlines': '40 * * * *', // hourly
   'dispute-close': '45 * * * *', // hourly
+  'integrity-nightly': '30 3 * * *', // 03:30 IST, after the reconciliation and mass-balance runs
   'deal-reservation-alert': '20 2 * * *', // 02:20 IST
   'claim-window-close': '35 * * * *', // hourly
 };

@@ -62,6 +62,9 @@ import { AdminFinanceController, CommissionFinanceController } from './modules/c
 import { FinanceService } from './modules/commission/finance.service';
 import { FinanceActions } from './modules/commission/finance-actions';
 import { ReconciliationService } from './modules/commission/reconciliation.service';
+import { IntegrityService } from './modules/reporting/integrity.service';
+import { AdminAuditController, AdminReportsController } from './modules/reporting/reports.controller';
+import { ReportsService } from './modules/reporting/reports.service';
 import { DisputeActions } from './modules/disputes/dispute-actions';
 import { AdminDisputesController, DisputesController } from './modules/disputes/disputes.controller';
 import { DisputesService } from './modules/disputes/disputes.service';
@@ -83,6 +86,7 @@ export class AppModule {
         StorageController, LotsController, AdminInventoryController, OffersController, MarketplaceController,
         DealsController, DealSettlementsController, CommissionController, AdminCommissionController, HealthController,
         AdminFinanceController, CommissionFinanceController, DisputesController, AdminDisputesController,
+        AdminReportsController, AdminAuditController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -127,6 +131,8 @@ export class AppModule {
         ReconciliationService,
         DisputesService,
         DisputeActions,
+        ReportsService,
+        IntegrityService,
         DeterminationService,
         VersionHashService,
         RelatedPartyService,

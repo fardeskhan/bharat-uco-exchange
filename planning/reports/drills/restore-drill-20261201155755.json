@@ -1,0 +1,28 @@
+﻿{
+    "drill":  "backup-restore",
+    "at":  "2026-12-01T15:58:35.6858436+05:30",
+    "source_db":  "ucoex",
+    "restored_db":  "ucoex_restore_drill_20261201155755",
+    "postgres":  "16.15",
+    "dump_sha256":  "d7fee70a79aa61564306af5c5d77ba7240d238f00161f499ad803a9791d2191f",
+    "dump_bytes":  590590,
+    "backup_seconds":  1.1,
+    "restore_seconds":  2.7,
+    "tables":  69,
+    "row_count_mismatches":  [
+
+                             ],
+    "migrations":  19,
+    "migrations_equal":  true,
+    "checks":  {
+                   "r1_obligation_balance":  "0",
+                   "d1_one_chain":  "0",
+                   "d2_current_is_tip":  "0",
+                   "d3_live_accrual_on_current":  "0",
+                   "mass_balance":  "0",
+                   "append_only_triggers":  "22",
+                   "guard_triggers":  "16",
+                   "app_role_grants":  "289"
+               },
+    "result":  "PASSED"
+}
