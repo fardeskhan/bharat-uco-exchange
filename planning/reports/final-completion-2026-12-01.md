@@ -13,6 +13,9 @@ Branch `feat/m4-increment-2` (PR #2, draft, not merged). Spec: `docs/spec/cosmy-
 | `8e515ef` | Academy authoring: editing, ordering, question replacement, publication controls | 46676358980 | see §7 |
 | `02ddf4f` | Academy certificate QR code (versioned layout) | 46678067601 | see §7 |
 | `b10ba26` | Academy revenue (category A) and payment reconciliation reports | 46678132547 | see §7 |
+| `d1beffa` | This report | — | docs only |
+| `b14990c` | M6 appeal withdrawn by a mutual agreement (§9.4 step 3, §11.18) | (pushed with `0e1dee2`; CI ran on the tip) | see §8 |
+| `0e1dee2` | Academy lesson PDFs watermarked with the student's name and e-mail (§8.4) | see §8 | see §8 |
 
 No force-push, no merge, no deployment, no staging or production migration.
 
@@ -68,6 +71,8 @@ Legend: ✅ yes · ⚠️ partial or local only · ❌ no.
 | Academy authoring (API + editor) | ✅ | ✅ | pending (§7) | ✅ (editor: load, locks, replace) | n/a | ❌ DEC-RB-AUTH-1 pending | ❌ | ❌ |
 | Certificate QR | ✅ | ✅ (decoded from the PDF) | pending (§7) | ⚠️ not viewed in a PDF viewer | n/a | ❌ DEC-RB-4 pending | ❌ | ❌ |
 | Academy revenue and reconciliation reports | ✅ | ✅ | pending (§7) | ✅ (Reports tab) | ❌ no real gateway data (simulator only) | ❌ DEC-RB-5 pending; B11 GST (CA) | ❌ | ❌ |
+| M6 appeal withdrawn by mutual agreement | ✅ | ✅ | see §8 | ❌ (party confirm screen not re-checked) | n/a | ❌ DEC-M6-6 pending | ❌ | ❌ |
+| Lesson PDF watermark | ✅ | ✅ (stamp found on every page) | see §8 | ❌ (not opened in a PDF viewer) | n/a | ❌ DEC-RB-6 pending | ❌ | ❌ |
 | Academy paid enrolment | ✅ (fail closed) | ✅ (simulator) | ✅ | ⚠️ free flow only | ❌ Razorpay (B21) not activated | ❌ G3-L1 counsel terms | ❌ | ❌ |
 
 ## 5. Remaining blockers (nothing here is concealed)
@@ -86,7 +91,7 @@ Legend: ✅ yes · ⚠️ partial or local only · ❌ no.
   - SEC-01 to SEC-05, including an independent penetration test and an enforcing web CSP.
 - **Deployment.**
   - A separate authorization is needed for any staging deployment and for each migration from `20261202100000` to `20261207100000`, followed by `install-pgboss.js` and runbook §8.
-- **Not built.** Appeal withdrawal by mutual agreement during the appeal; the B8 automatic restriction (P1); payment-evidence upload in the Finance UI; certificate watermark; settlement-report import; offline enrolment (needs a decision); P1 charts; and rich-text lessons (DEC-RB-3, plain text by decision).
+- **Not built.** The B8 automatic restriction (P1); payment-evidence upload in the Finance UI; settlement-report import (P1, needs real gateway reports); offline enrolment (needs a decision); P1 charts; and rich-text lessons (DEC-RB-3, plain text by decision). The appeal withdrawal by mutual agreement and the lesson PDF watermark were built afterwards (§8).
 - **Cosmetic.** The `4be30b3` subject line carries a byte-order mark. It is not rewritten, because a force-push is not authorized.
 
 ## 6. Verdict
@@ -102,3 +107,11 @@ Every feature in the final completion request is implemented and locally tested,
 | `b10ba26` Academy reports | 46678132547 | success | success |
 
 The "pending (§7)" CI cells in §4 are therefore **✅ CI verified** for authoring, QR and the reports.
+
+## 8. Follow-up: appeal withdrawal and lesson PDF watermark
+
+| Commit | Run | build-test (incl. 6× stability) | secrets-scan |
+|---|---|---|---|
+| `0e1dee2` (contains `b14990c`) | 46685226391 | success | success |
+
+The "see §8" CI cells in §4 are **✅ CI verified**. Local totals after these two commits: API **363 / 363**, web 49 / 49, lint clean, web build pass. `pdf-lib` 1.17.1 (pinned exact) was added for the watermark.
