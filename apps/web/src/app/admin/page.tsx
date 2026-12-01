@@ -6,6 +6,7 @@ import { api, ApiError, refresh } from '@/lib/api';
 import { useLoad } from '@/lib/use-load';
 import { KpiCard } from '@/components/kit';
 import { FinanceConsole } from '@/components/finance-console';
+import { DisputesConsole } from '@/components/disputes-console';
 
 // COSMY staff console (v3.2 §5.3, §13.12, §18): verification queue with checklist decisions and portal-check evidence,
 // aggregator applications, the maker-checker inbox (approve needs password + authenticator code), the collection
@@ -153,7 +154,8 @@ export default function Admin() {
   }
   const TABS = [['verification', 'KYC & Verification'], ['applications', 'Aggregator applications'], ['inbox', 'Approvals'], ['collections', 'Dispatch queue'],
     ['lots', 'Lots'], ['flags', 'Fraud flags'],
-    ...(me.platform_roles.some((r) => r === 'finance' || r === 'super_admin') ? [['finance', 'Finance']] : [])];
+    ...(me.platform_roles.some((r) => r === 'finance' || r === 'super_admin') ? [['finance', 'Finance']] : []),
+    ...(me.platform_roles.some((r) => ['compliance', 'finance', 'super_admin'].includes(r)) ? [['disputes', 'Disputes']] : [])];
 
   return (
     <div className="space-y-6">
@@ -293,6 +295,7 @@ export default function Admin() {
         </section>)}
 
       {tab === 'finance' && <FinanceConsole userId={me.id} />}
+      {tab === 'disputes' && <DisputesConsole roles={me.platform_roles} />}
 
       {tab === 'flags' && (
         <section className="card"><h2 className="font-semibold">Open fraud flags</h2>

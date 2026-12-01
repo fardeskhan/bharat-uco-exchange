@@ -24,6 +24,9 @@ export const LEDGER_ENTRY: Record<string, string> = { accrual: 'Commission accru
   payment: 'Payment applied', payment_reversal: 'Payment reversed', write_off: 'Written off', write_off_reversal: 'Write-off reversed',
   credit_refund: 'Credit refunded', credit_refund_reversal: 'Refund returned' };
 
+export const DISPUTE_STATUS: Record<string, string> = { open: 'Open', under_review: 'Under review', awaiting_party: 'Waiting for a party',
+  determination_pending: 'Resolution awaiting approval', resolved: 'Resolved — appeal window open', appealed: 'Appealed', closed: 'Closed', withdrawn: 'Withdrawn' };
+
 export const COLLECTION_STATUS: Record<string, string> = {
   requested: 'Requested', accepted: 'Accepted', scheduled: 'Scheduled', in_progress: 'In progress', collected: 'Awaiting confirmation',
   confirmed: 'Confirmed', disputed: 'Disputed', voided: 'Voided', cancelled: 'Cancelled', no_show: 'No-show',

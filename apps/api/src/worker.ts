@@ -15,6 +15,7 @@ import { loadConfig } from './platform/config';
 import { JobsService } from './platform/jobs.service';
 import { MailService } from './platform/mail.service';
 import { ReconciliationService } from './modules/commission/reconciliation.service';
+import { DisputesService } from './modules/disputes/disputes.service';
 
 // Worker process (v3.2 §16.1, §16.9): same codebase as the API, separate start command, no HTTP listener.
 async function main(): Promise<void> {
@@ -42,6 +43,8 @@ async function main(): Promise<void> {
       return { ok: r.ok, obligations: r.obligations, r1: r.r1_failures.length, r2: r.r2_failures.length, r3: r.r3_failures.length,
         r5: r.r5_failures.length, r4_difference: r.r4.difference };
     },
+    'dispute-deadlines': () => app.get(DisputesService).runDeadlines(new Date()),
+    'dispute-close': () => app.get(DisputesService).runClose(new Date()),
   };
 
   for (const queue of JOB_QUEUES) {

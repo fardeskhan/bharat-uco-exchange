@@ -86,7 +86,9 @@ export class CommissionService {
         throw new AppError(409, 'OBLIGATION_CLOSED', `The ${o.side} obligation is ${o.status}; it cannot be re-posted.`);
       }
       const snapshot = o.ruleSnapshot as unknown as RuleSnapshot;
-      const { base, commission } = this.target(snapshot, det.finalQtyKg, det.pricePaisePerKg);
+      // A zero final quantity (a `return` voiding the deal, §11.13) earns no commission: the minimum (§9.3) applies to a trade, not to none.
+      const { base, commission } = /^0+(\.0+)?$/.test(det.finalQtyKg) ? { base: 0n, commission: 0n }
+        : this.target(snapshot, det.finalQtyKg, det.pricePaisePerKg);
       const live = await tx.$queryRaw<{ id: string; amount_paise: bigint }[]>`
         SELECT a.id::text AS id, a.amount_paise FROM commission_ledger a
          WHERE a.obligation_id = ${o.id}::uuid AND a.entry_type = 'accrual'

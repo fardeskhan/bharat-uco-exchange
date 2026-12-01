@@ -117,3 +117,15 @@ Operational blockers before real use:
 - gate G1 before any real participant data.
 
 Configuration and steps: `docs/deployment/environment.md` §3a. Code: `apps/api/src/modules/identity/otp.service.ts`, migration `20261201100000_mobile_otp`, tests `apps/api/test/otp.test.ts`.
+## 8. M5 and M6 implementation readings (pending formal COSMY Group approval)
+
+Recorded on 1 December 2026 under the master implementation authorisation. Each one is implemented as described, configurable where stated, and is **not** an approved change to the v3.2 baseline until COSMY Group's decision owner signs it.
+
+| ID | Decision | Spec reference | Status |
+|---|---|---|---|
+| DEC-M5-1 | Commission invoices are issued only after COSMY Group configures the invoicing entity (setting `commission_invoicing_entity`, Super Admin maker-checker). Until then, issue is refused (`INVOICING_ENTITY_NOT_CONFIGURED`). Invoice PDFs are platform statements; the GST tax invoice is the entity's document, referenced by `external_ref` | B26, CORP-01 | **Pending formal COSMY Group approval**; B26 remains BLOCKED |
+| DEC-M5-2 | A commission rule without a CA-confirmed GST rate cannot be invoiced (`TAX_RATE_MISSING`, also at draft) | G2-L2 | Pending formal approval |
+| DEC-M6-1 | An appeal decision is recorded as maker-checker: an uninvolved Super Admin proposes it and an uninvolved Independent Reviewer (never a maker, by its seeded role definition) or a second uninvolved Super Admin confirms it. §5.4 lists no maker; the database requires an admin action for an `appeal_outcome` determination, and the second person is an added control | §5.4 "Appeal decision", B10 | Pending formal approval |
+| DEC-M6-2 | A collection dispute resolution with outcome `rejected`, `upheld` or `insufficient_evidence` re-issues the record unchanged as a `dispute_resolution` correction, so the decided record is confirmed without a new generator confirmation (§10.4) | §10.4, §11.10 | Pending formal approval |
+| DEC-M6-3 | Quality, collection and settlement disputes are raised from the DealPass, the collection and the settlement (existing endpoints); `POST /disputes` covers quantity, non-delivery, other and commission disputes | §13.10 | Pending formal approval |
+| DEC-M6-4 | Voiding a deal whose commission is already invoiced is refused (`OBLIGATION_INVOICED`): Finance cancels the invoice or reverses the obligation first. Cross-lot inventory corrections (§10.5) are not implemented; a short lot becomes a collection loss after the aggregator treatment notice | §10.5, §11.13 | Pending formal approval; cross-lot is open scope |

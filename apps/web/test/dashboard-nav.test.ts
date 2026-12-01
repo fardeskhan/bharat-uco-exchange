@@ -53,19 +53,19 @@ describe('dashboard figures come from rows, exactly', () => {
 describe('sidebar navigation follows the membership', () => {
   it('aggregator owner sees the full trading set', () => {
     expect(labels(m('aggregator', 'org_owner'))).toEqual(['Dashboard', 'Marketplace', 'My Listings', 'Bids & Offers', 'Orders', 'Collections', 'Inventory',
-      'Market Rates', 'Organization & Team', 'Documents', 'Commission & Billing', 'Settings']);
+      'Market Rates', 'Organization & Team', 'Documents', 'Commission & Billing', 'Disputes', 'Settings']);
   });
   it('finance staff see billing only; agents see their pickups', () => {
-    expect(labels(m('aggregator', 'org_finance_staff'))).toEqual(['Dashboard', 'Organization', 'Commission & Billing', 'Settings']);
-    expect(labels(m('aggregator', 'collection_agent'))).toEqual(['Dashboard', 'My Pickups', 'Organization', 'Settings']);
+    expect(labels(m('aggregator', 'org_finance_staff'))).toEqual(['Dashboard', 'Organization', 'Commission & Billing', 'Disputes', 'Settings']);
+    expect(labels(m('aggregator', 'collection_agent'))).toEqual(['Dashboard', 'My Pickups', 'Organization', 'Disputes', 'Settings']);
   });
   it('buyers have no listings, collections or inventory; generators no trading', () => {
-    expect(labels(m('buyer', 'org_staff'))).toEqual(['Dashboard', 'Marketplace', 'Bids & Offers', 'Orders', 'Market Rates', 'Organization', 'Settings']);
-    expect(labels(m('generator', 'org_owner'))).toEqual(['Dashboard', 'Collections', 'Organization & Team', 'Documents', 'Commission & Billing', 'Settings']);
+    expect(labels(m('buyer', 'org_staff'))).toEqual(['Dashboard', 'Marketplace', 'Bids & Offers', 'Orders', 'Market Rates', 'Organization', 'Disputes', 'Settings']);
+    expect(labels(m('generator', 'org_owner'))).toEqual(['Dashboard', 'Collections', 'Organization & Team', 'Documents', 'Commission & Billing', 'Disputes', 'Settings']);
   });
   it('unverified organizations and users without one see no trading pages', () => {
     expect(labels(m('aggregator', 'org_owner', { verification_status: 'draft' }))).toEqual(['Dashboard', 'Organization & Team', 'Documents',
-      'Commission & Billing', 'Settings']);
+      'Commission & Billing', 'Disputes', 'Settings']);
     expect(labels(null)).toEqual(['Dashboard', 'Settings']);
   });
   it('COSMY Group staff get the admin console entry', () => {

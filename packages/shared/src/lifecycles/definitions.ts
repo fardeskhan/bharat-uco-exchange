@@ -262,9 +262,31 @@ export const COMMISSION_CREDIT_REFUND_LIFECYCLE = defineLifecycle({
   ],
 });
 
+// §11.18 Dispute (disputes.status). The status-changing pairs equal the whitelist in the disputes guard trigger (migration
+// 20261203100000_m6_disputes). Nothing moves on a deadline except resolved → closed after the B10 appeal window.
+export const DISPUTE_LIFECYCLE = defineLifecycle({
+  entity: 'dispute',
+  table: 'disputes',
+  column: 'status',
+  states: ['open', 'under_review', 'awaiting_party', 'determination_pending', 'resolved', 'appealed', 'closed', 'withdrawn'] as const,
+  transitions: [
+    { event: 'claim', from: ['open'], to: 'under_review', actor: 'Compliance / Finance (dispute:resolve)', audit: 'dispute.claimed' },
+    { event: 'request_info', from: ['under_review'], to: 'awaiting_party', actor: 'Reviewer (request-info, aggregator-notice)', audit: 'dispute.info_requested' },
+    { event: 'respond', from: ['awaiting_party'], to: 'under_review', actor: 'The party asked', audit: 'dispute.responded' },
+    { event: 'propose', from: ['under_review'], to: 'determination_pending', actor: 'Reviewer (maker), with evidence references', audit: 'dispute.determination_proposed' },
+    { event: 'return', from: ['determination_pending'], to: 'under_review', actor: 'Checker rejects the proposal', audit: 'dispute.proposal_returned' },
+    { event: 'resolve', from: ['determination_pending'], to: 'resolved', actor: 'Checker per §5.4 (effects in the same transaction)', audit: 'dispute.resolved' },
+    { event: 'appeal', from: ['resolved'], to: 'appealed', actor: 'A party, before the B10 deadline, once', audit: 'dispute.appealed' },
+    { event: 'close', from: ['resolved'], to: 'closed', actor: 'Sys (appeal window passed)', audit: 'dispute.closed' },
+    { event: 'decide_appeal', from: ['appealed'], to: 'closed', actor: 'Uninvolved Super Admin or Independent Reviewer', audit: 'dispute.appeal_decided' },
+    { event: 'close_by_agreement', from: ['open', 'under_review', 'awaiting_party'], to: 'closed', actor: 'Sys (SPEC-44 mutual agreement)', audit: 'dispute.closed_by_agreement' },
+    { event: 'withdraw', from: ['open', 'under_review', 'awaiting_party'], to: 'withdrawn', actor: 'Raiser', audit: 'dispute.withdrawn' },
+  ],
+});
+
 export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE,
   COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE, LOT_LIFECYCLE, OFFER_LIFECYCLE, DEAL_LIFECYCLE, DEAL_QUALITY_LIFECYCLE,
-  COMMISSION_OBLIGATION_LIFECYCLE, COMMISSION_INVOICE_LIFECYCLE, COMMISSION_PAYMENT_LIFECYCLE, COMMISSION_CREDIT_REFUND_LIFECYCLE];
+  COMMISSION_OBLIGATION_LIFECYCLE, COMMISSION_INVOICE_LIFECYCLE, COMMISSION_PAYMENT_LIFECYCLE, COMMISSION_CREDIT_REFUND_LIFECYCLE, DISPUTE_LIFECYCLE];
 
 /** Status pairs (from → to, from ≠ to) a lifecycle allows; used to keep DB guard triggers aligned with the definitions. */
 export function statusChanges(lc: { transitions: readonly { from: readonly string[]; to: string }[] }): Set<string> {

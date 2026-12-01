@@ -27,6 +27,7 @@ export function navFor(m: Membership | null, opts: { staff?: boolean } = {}): Na
   if (m) org.push({ href: '/org', label: can(m, 'org:manage') ? 'Organization & Team' : 'Organization', icon: 'team' });
   if (m && can(m, 'org:manage')) org.push({ href: '/documents', label: 'Documents', icon: 'documents' });
   if (m && can(m, 'commission:read')) org.push({ href: '/billing', label: 'Commission & Billing', icon: 'rupee' });
+  if (m) org.push({ href: '/disputes', label: 'Disputes', icon: 'shield' });
   org.push({ href: '/settings', label: 'Settings', icon: 'settings' });
   const sections: NavSection[] = [{ items: main }, { title: 'Organization', items: org }];
   if (opts.staff) sections.push({ title: 'COSMY Group', items: [{ href: '/admin', label: 'Admin Console', icon: 'shield' }] });

@@ -62,6 +62,9 @@ import { AdminFinanceController, CommissionFinanceController } from './modules/c
 import { FinanceService } from './modules/commission/finance.service';
 import { FinanceActions } from './modules/commission/finance-actions';
 import { ReconciliationService } from './modules/commission/reconciliation.service';
+import { DisputeActions } from './modules/disputes/dispute-actions';
+import { AdminDisputesController, DisputesController } from './modules/disputes/disputes.controller';
+import { DisputesService } from './modules/disputes/disputes.service';
 import { PrismaService } from './platform/prisma.service';
 import { RateLimitService } from './platform/rate-limit.service';
 import { TokenService } from './platform/token.service';
@@ -79,7 +82,7 @@ export class AppModule {
         CollectionsController, CollectionExportsController, AdminCollectionsController, CollectionSettlementsController, SettlementsController,
         StorageController, LotsController, AdminInventoryController, OffersController, MarketplaceController,
         DealsController, DealSettlementsController, CommissionController, AdminCommissionController, HealthController,
-        AdminFinanceController, CommissionFinanceController,
+        AdminFinanceController, CommissionFinanceController, DisputesController, AdminDisputesController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -122,6 +125,8 @@ export class AppModule {
         FinanceService,
         FinanceActions,
         ReconciliationService,
+        DisputesService,
+        DisputeActions,
         DeterminationService,
         VersionHashService,
         RelatedPartyService,
