@@ -61,7 +61,9 @@ hard-coded `localhost` API origin (now follows `NEXT_PUBLIC_API_URL`). Corepack 
 | `6cc7592` | Deployment readiness (incl. new `container-images` job) | 46700473484 | success (build-test, container-images, secrets-scan) |
 | `11d3622` | Editor PDF upload | 46701331399 | success (build-test, container-images, secrets-scan) |
 | `91134c8`, `84bf8f2` | Readiness report, staging request | 46703866413, 46706165761 | success |
-| `9bb57eb` | Appeal-withdrawal message fix, keep-DB option | 46732969840 | **failure** — the B8 ladder test set its due date from the UTC calendar date while overdue days are counted in IST; run at 20:04 UTC (next day in IST) it saw 17 days instead of 16. Test fixed in the next commit; the service was correct |
+| `9bb57eb` | Appeal-withdrawal message fix, keep-DB option | 46732969840 | **failure** — the B8 ladder test set its due date from the UTC calendar date while overdue days are counted in IST; run at 20:04 UTC (next day in IST) it saw 17 days instead of 16. Test fixed in `d91c4b2`; the service was correct |
+| `ee9ef67` | Readiness report note (docs only, before the test fix) | 46733022033 | **failure** — the same B8 timezone assertion (`'17'` vs `'16'`) |
+| `d91c4b2` | B8 test: due date set as an IST calendar date | [46734122664](https://github.com/fardeskhan/bharat-uco-exchange/actions/runs/46734122664) | **success** (build-test incl. 5× stability, container-images, secrets-scan) |
 
 ## 4. Test results (local, Node 22.23.5, PostgreSQL 16, Windows)
 
