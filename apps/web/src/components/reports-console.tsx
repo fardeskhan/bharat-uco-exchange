@@ -4,6 +4,7 @@ import { api, saveFile } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { useLoad } from '@/lib/use-load';
+import { ReportChart } from './report-chart';
 import { Alerts } from './ui';
 
 // M7 staff reports and audit log (v3.2 §17, §13.12). Each report shows its financial category: facilitated deal value (B) is never
@@ -52,6 +53,7 @@ export function ReportsConsole() {
             <button type="button" className="btn btn-secondary btn-sm" onClick={csv}>Download CSV</button>
           </div>
           {r.notes.map((n) => <p key={n} className="px-5 pb-2 text-xs muted">{n}</p>)}
+          <ReportChart key={r.name} columns={r.columns} rows={r.rows} />
           <div className="overflow-x-auto"><table className="table">
             <thead><tr>{r.columns.map((c) => <th key={c}>{c.replace(/_/g, ' ')}</th>)}</tr></thead>
             <tbody>
