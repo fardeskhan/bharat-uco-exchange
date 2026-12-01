@@ -1,0 +1,34 @@
+# Build context for apps/api/Dockerfile and apps/web/Dockerfile. Secrets, local state and build output never enter an image.
+**/node_modules
+**/dist
+**/.next
+**/out
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+database/generated
+
+# Secrets and local configuration: never in a build context (images are built in CI from a clean checkout).
+.env
+.env.*
+!.env.example
+.staging-secrets*.txt
+.generate-staging-secrets.cjs
+**/*.pem
+**/*.key
+
+# Not needed at runtime; protected planning material stays out of images.
+.git
+.github
+.claude
+.vscode
+.idea
+planning
+docs
+ops
+*.pdf
+cosmy-master-plan-*.md
+cosmy-v3.1-*.md
+ucoex-development-plan.md
+database/scripts/seed-dev-m2.js
+infrastructure/environments/local

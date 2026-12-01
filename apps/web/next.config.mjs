@@ -1,3 +1,8 @@
+// The API origin the browser may call (CSP connect-src): the configured public API URL, else the local default.
+const apiOrigin = (() => {
+  try { return new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').origin; } catch { return 'http://localhost:4000'; }
+})();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -19,7 +24,7 @@ const nextConfig = {
           // storage origin, and Turnstile loads from challenges.cloudflare.com).
           { key: 'Content-Security-Policy-Report-Only', value: "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; "
             + "frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; "
-            + "connect-src 'self' http://localhost:4000 https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
+            + `connect-src 'self' ${apiOrigin} https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'` },
         ],
       },
     ];

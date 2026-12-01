@@ -19,6 +19,7 @@ Status, 30 November 2026: this describes the **staging** deployment with **synth
 |---|---|---|---|
 | `APP_ENV` | no | yes | `local`, `test` or `staging`. Anything else (including `production`) stops the process |
 | `API_PORT` | no | no (4000) | Listen port. Render routes traffic to its `PORT` (10000 by default), so set `API_PORT` to the same value |
+| `TRUST_PROXY_HOPS` | no | behind a proxy: yes | Number of reverse proxies in front of the API (0–3, default 0). Behind one TLS proxy set `1`, otherwise every client shares the proxy's address and its rate-limit bucket. Never more than the real number (spoofing) |
 | `WEB_ORIGIN` | no | yes | The web app origin. Used for CORS and for links in e-mails, so it must be the public web URL, e.g. `https://bharatucoex.vercel.app` |
 | `DATABASE_URL` | **yes** | yes | Connection string for the restricted application role `ucoex_app` |
 | `DATABASE_OWNER_URL` | **yes** | migrations only | Owner role, used only by `migrate:deploy` and `install-pgboss.js`. Do not give it to the running API |

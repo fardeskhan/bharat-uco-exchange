@@ -15,6 +15,8 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
   });
   app.setGlobalPrefix('api/v1');
   app.disable('x-powered-by');
+  // Client address behind the TLS proxy (rate limits, audit): trust exactly the configured number of proxy hops, no more.
+  if (config.TRUST_PROXY_HOPS > 0) app.set('trust proxy', config.TRUST_PROXY_HOPS);
   app.use(cookieParser());
   app.useBodyParser('json', { limit: '256kb' });
   app.use((req: Request & { requestId?: string }, res: Response, next: NextFunction) => {

@@ -1,0 +1,34 @@
+# TLS termination and routing for the Mumbai container topology. Certificates are issued automatically (ACME) for the two hosts.
+{
+	email {$ACME_EMAIL}
+}
+
+{$WEB_HOST} {
+	encode zstd gzip
+	reverse_proxy web:3000
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$API_HOST} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	# The API sees the client address through X-Forwarded-For from this proxy only (rate limits and audit use it).
+	reverse_proxy api:4000 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+	request_body {
+		max_size 2MB
+	}
+	log {
+		output stdout
+		format json
+	}
+}

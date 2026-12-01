@@ -80,6 +80,27 @@ jobs:
       - name: Dependency audit (high severity gate)
         run: pnpm audit --audit-level high --prod
 
+  # The deployable artefacts (docs/deployment/mumbai-hosting.md §2): both images must build from a clean checkout. Nothing is pushed
+  # to a registry and nothing is deployed from CI (deployment needs a separate authorisation).
+  container-images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the API and worker image
+        run: docker build -f apps/api/Dockerfile -t bharat-uco-api:ci-${{ github.sha }} .
+      - name: Build the web image
+        run: docker build -f apps/web/Dockerfile --build-arg NEXT_PUBLIC_API_URL=https://api.staging.example.invalid -t bharat-uco-web:ci-${{ github.sha }} .
+      - name: The images run as a non-root user and contain no secret files
+        run: |
+          for img in bharat-uco-api:ci-${{ github.sha }} bharat-uco-web:ci-${{ github.sha }}; do
+            test "$(docker run --rm --entrypoint id "$img" -u)" != "0"
+            docker run --rm --entrypoint sh "$img" -c 'test ! -e /repo/.env && test -z "$(ls -a /repo | grep -E "^\.staging-secrets|^\.generate-staging-secrets")"'
+          done
+      - name: The API refuses APP_ENV=production (G2 not signed)
+        run: |
+          out=$(docker run --rm -e APP_ENV=production bharat-uco-api:ci-${{ github.sha }} 2>&1 || true)
+          echo "$out" | grep -q "production is not authorised"
+
   secrets-scan:
     runs-on: ubuntu-latest
     # gitleaks-action lists the pull request's commits through the API; with only contents:read it fails with

@@ -64,6 +64,10 @@ const schema = z.object({
   RAZORPAY_API_URL: z.string().url().default('https://api.razorpay.com/v1'),
   // Academy checkout requires counsel-approved course terms and refund policy (§8.4, G3-L1). Only local and test may bypass it.
   ACADEMY_ALLOW_UNAPPROVED_TERMS: z.enum(['true', 'false']).default('false'),
+  // Reverse proxies in front of the API (TLS proxy, load balancer). 0 = the socket address is the client (local, tests). Behind one
+  // proxy set 1, so rate limits and audit use the client's address from X-Forwarded-For and not the proxy's (all clients would
+  // otherwise share one rate-limit bucket). Never more than the real number of hops: extra hops let clients spoof their address.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(3).default(0),
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_USER_PER_MIN: z.coerce.number().int().positive().default(300),
 });

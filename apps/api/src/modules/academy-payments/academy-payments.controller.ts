@@ -38,7 +38,8 @@ export class AcademyWebhookController {
   }
 }
 
-// Settlement-report import (§8.4 item 5, P1). JSON body (the API's default 100 KB request limit, about a thousand lines per file).
+// Settlement-report import (§8.4 item 5, P1). JSON body, CSV text up to 100,000 characters (about a thousand lines per file; the
+// API's JSON body limit is 256 KB). Larger reports are split by settlement period.
 const SettlementImportBody = z.object({ filename: z.string().trim().min(1).max(200), csv: z.string().min(10).max(100_000) }).strict();
 
 @Controller('admin/academy')

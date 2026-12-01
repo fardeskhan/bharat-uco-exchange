@@ -1,0 +1,87 @@
+# Bharat UCO Exchange — container topology for the approved Mumbai-region host (B23, CORP-04). PROVIDER-NEUTRAL TEMPLATE.
+# B23 is not decided: this file names no provider. It runs the web, API and worker containers behind a TLS reverse proxy on one
+# VM (or a container service) in the Mumbai region; PostgreSQL and S3-compatible object storage are the provider's managed services
+# in the same region (never in this compose file), so backups, point-in-time recovery and encryption at rest come from the provider.
+#
+# Use for STAGING with synthetic data only, after a separate deployment authorisation. The API refuses APP_ENV=production until G2.
+# Images are built in CI from a tagged commit (apps/api/Dockerfile, apps/web/Dockerfile) and referenced by digest or git SHA.
+#
+#   docker compose --env-file /etc/bharat-uco/staging.env -f docker-compose.yml up -d
+#   One-off before each release (owner role from migrate.env, never given to the running API):
+#   docker compose --env-file /etc/bharat-uco/staging.env --profile release run --rm migrate
+
+name: bharat-uco
+
+x-api-env: &api-env
+  env_file: /etc/bharat-uco/staging.env   # written by the host's secret manager; mode 0600, owned by root; never committed
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  api:
+    <<: *api-env
+    image: ${API_IMAGE:?set API_IMAGE to bharat-uco-api@sha256:… or :<git-sha>}
+    command: ["node", "apps/api/dist/main.js"]
+    environment:
+      API_PORT: "4000"
+    expose: ["4000"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    deploy:
+      resources: { limits: { memory: 768M } }
+
+  worker:
+    <<: *api-env
+    image: ${API_IMAGE:?set API_IMAGE}
+    command: ["node", "apps/api/dist/worker.js"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck: { disable: true }   # no HTTP listener; liveness = the pg-boss heartbeat in the logs and the job runs
+    deploy:
+      resources: { limits: { memory: 512M } }
+
+  web:
+    image: ${WEB_IMAGE:?set WEB_IMAGE to bharat-uco-web@sha256:… or :<git-sha>}
+    restart: unless-stopped
+    expose: ["3000"]
+    read_only: true
+    tmpfs: ["/tmp", "/repo/apps/web/.next/cache"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  proxy:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      WEB_HOST: ${WEB_HOST:?set WEB_HOST, e.g. staging.<domain>}
+      API_HOST: ${API_HOST:?set API_HOST, e.g. api.staging.<domain>}
+      ACME_EMAIL: ${ACME_EMAIL:?set an operations mailbox for certificate notices}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api, web]
+
+  # One-off: database migrations and queue install with the OWNER role. `docker compose --profile release run --rm migrate`.
+  # The owner URL comes only from migrate.env (0600), never from staging.env, so the running services have no DDL rights.
+  migrate:
+    <<: *api-env
+    env_file: [/etc/bharat-uco/staging.env, /etc/bharat-uco/migrate.env]
+    image: ${API_IMAGE:?set API_IMAGE}
+    profiles: ["release"]
+    restart: "no"
+    command: ["sh", "-c", "pnpm --filter @ucoex/database migrate:deploy && node database/scripts/install-pgboss.js"]
+
+volumes:
+  caddy_data:
+  caddy_config:
