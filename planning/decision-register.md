@@ -133,6 +133,12 @@ Recorded on 1 December 2026 under the master implementation authorisation. Each 
 | DEC-M6-6 | When both parties confirm the same quantity while a deal dispute is appealed, the `mutual_agreement` determination posts, the dispute closes and every undecided appeal is recorded as `withdrawn` in the same transaction (§9.4 step 3, §11.18). The resolution's merits outcome is kept on the dispute (the agreed quantity is the new current determination); the appeal is recorded as decided by the party user whose confirmation completed the agreement; a pending appeal-decision proposal then fails as stale | §9.4, §11.18 | Pending formal approval |
 | DEC-M6-5 | Dispute e-mails go through the transactional notifications outbox to the active owners of the party organisations (only the organisation asked, for an information request or an aggregator notice) and SLA breaches to the active Super Admins. E-mails carry the short dispute reference, category and dates only, never amounts, evidence or personal data. Messages queued in capture mode are never delivered by a provider | §11.18, §16.9 | Pending formal approval; real delivery needs the staging provider configuration and approval |
 
+## 8a. Internal administrator account (pending formal COSMY Group approval)
+
+| ID | Decision | Spec reference | Status |
+|---|---|---|---|
+| DEC-ADMIN-1 | The internal account `dev@bucoex.com` exists in the local development database only, created through registration and e-mail verification, with a forced password change at first sign-in and 2FA required for every staff screen. No staff role was granted: after the first role, grants are maker-checker (`staff.grant_role`, two different Super Admins). The highest role is `super_admin`; it does not include the Finance, Compliance and Academy maker permissions, and combining those roles in one person concentrates duties that §5.4 separates, so that combination needs an explicit COSMY decision. No staging or production account until the identity and authorisation policy is approved; the `bucoex.com` domain's control is unverified, so nothing is sent to it | §5.3, §5.4, B17, CORP-03 | **Pending formal COSMY Group approval** |
+
 ## 9. Release B Academy readings (pending formal COSMY Group approval)
 
 | ID | Decision | Spec reference | Status |
