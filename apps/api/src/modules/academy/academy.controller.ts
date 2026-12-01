@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
 import { z } from 'zod';
 import { Auth, Idempotent, Public, Staff } from '../../platform/decorators';
 import { Errors } from '../../platform/errors';
@@ -87,6 +87,16 @@ const QuizBody = z.object({ title: z.string().trim().min(1).max(200), is_final: 
   time_limit_min: z.number().int().min(1).max(300), module_id: uuid.optional(), lesson_id: uuid.optional() }).strict();
 const QuestionBody = z.object({ stem: z.string().trim().min(3).max(2000), options: z.array(z.object({ id: z.string().regex(/^[a-z0-9]{1,8}$/),
   text: z.string().trim().min(1).max(500) }).strict()).min(2).max(8), correct_option_ids: z.array(z.string()).min(1).max(8) }).strict();
+const nonEmpty = (o: object) => Object.keys(o).length > 0;
+const CourseEdit = z.object({ title: z.string().trim().min(3).max(200).optional(), summary: z.string().max(2000).optional(), syllabus: z.string().max(20000).optional(),
+  duration_hours: z.string().regex(/^\d{1,4}(\.\d)?$/).nullable().optional(), gst_mode: z.enum(['inclusive', 'exclusive', 'exempt']).optional(),
+  pass_mark_pct: z.number().int().min(1).max(100).nullable().optional(), max_attempts: z.number().int().min(1).max(20).nullable().optional(),
+  cooldown_hours: z.number().int().min(0).max(720).nullable().optional() }).strict().refine(nonEmpty, 'Nothing to change');
+const LessonEdit = z.object({ title: z.string().trim().min(1).max(200).optional(), body: z.string().max(100000).optional(), file_id: uuid.optional(),
+  est_minutes: z.number().int().min(1).max(600).optional(), required: z.boolean().optional() }).strict().refine(nonEmpty, 'Nothing to change');
+const QuizEdit = z.object({ title: z.string().trim().min(1).max(200).optional(), questions_per_attempt: z.number().int().min(1).max(100).optional(),
+  time_limit_min: z.number().int().min(1).max(300).optional() }).strict().refine(nonEmpty, 'Nothing to change');
+const MoveBody = z.object({ direction: z.enum(['up', 'down']) }).strict();
 const UploadBody = z.object({ mime: z.string(), size_bytes: z.number().int().positive() }).strict();
 const PriceBody = z.object({ price_paise: z.string().regex(/^\d{1,12}$/), reason }).strict();
 const TermsBody = z.object({ course_id: uuid.nullable(), kind: z.enum(['course_terms', 'refund_policy']), body: z.string().trim().min(20).max(50000),
@@ -126,6 +136,40 @@ export class AdminAcademyController {
 
   @Post('questions/:id/deactivate') @Staff('academy:manage') @HttpCode(200)
   deactivate(@Param('id', ParseUUIDPipe) id: string, @Req() req: AppRequest) { return this.admin.deactivateQuestion(id, req); }
+
+  // Authoring (DEC-RB-AUTH-1): edit, reorder, replace, reactivate, unpublish.
+  @Get('courses/:id') @Staff('academy:manage')
+  detail(@Param('id', ParseUUIDPipe) id: string) { return this.admin.courseDetail(id); }
+
+  @Patch('courses/:id') @Staff('academy:manage')
+  editCourse(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.updateCourse(id, parseBody(CourseEdit, body), req); }
+
+  @Post('courses/:id/unpublish') @Staff('academy:manage') @HttpCode(200)
+  unpublish(@Param('id', ParseUUIDPipe) id: string, @Req() req: AppRequest) { return this.admin.unpublish(id, req); }
+
+  @Patch('modules/:id') @Staff('academy:manage')
+  editModule(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.renameModule(id, parseBody(ModuleBody, body).title, req); }
+
+  @Post('modules/:id/move') @Staff('academy:manage') @HttpCode(200)
+  moveModule(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.moveModule(id, parseBody(MoveBody, body).direction, req); }
+
+  @Patch('lessons/:id') @Staff('academy:manage')
+  editLesson(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.updateLesson(id, parseBody(LessonEdit, body), req); }
+
+  @Post('lessons/:id/move') @Staff('academy:manage') @HttpCode(200)
+  moveLesson(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.moveLesson(id, parseBody(MoveBody, body).direction, req); }
+
+  @Patch('quizzes/:id') @Staff('academy:manage')
+  editQuiz(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.updateQuiz(id, parseBody(QuizEdit, body), req); }
+
+  @Patch('questions/:id') @Staff('academy:manage')
+  editQuestion(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.updateQuestion(id, parseBody(QuestionBody, body), req); }
+
+  @Post('questions/:id/replace') @Staff('academy:manage')
+  replaceQuestion(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AppRequest) { return this.admin.replaceQuestion(id, parseBody(QuestionBody, body), req); }
+
+  @Post('questions/:id/reactivate') @Staff('academy:manage') @HttpCode(200)
+  reactivate(@Param('id', ParseUUIDPipe) id: string, @Req() req: AppRequest) { return this.admin.reactivateQuestion(id, req); }
 
   @Post('content/upload-url') @Staff('academy:manage')
   upload(@Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) { return this.files.academyUploadUrl(auth.userId, parseBody(UploadBody, body), req); }

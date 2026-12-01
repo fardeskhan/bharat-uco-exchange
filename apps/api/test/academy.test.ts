@@ -266,3 +266,96 @@ describe('Refunds and chargebacks (§8.5, §11.17)', () => {
   });
 });
 
+describe('Academy authoring: editing, ordering, question replacement, publication controls (DEC-RB-AUTH-1)', () => {
+  const patch = (s: { token: string }, path: string, body: object) => http(ctx).patch(`${API}${path}`).set(bearer(s)).send(body);
+  const opts = [{ id: 'a', text: 'Right' }, { id: 'b', text: 'Wrong' }, { id: 'c', text: 'Also wrong' }];
+
+  it('course → modules/lessons reordered and edited → publish/unpublish → enrolment → served questions are replaced, never edited → archive freezes it', async () => {
+    const c = await post(admin, '/admin/academy/courses', { slug: `authoring-${Date.now()}`, title: 'Synthetic Authoring Course', price_paise: '0' });
+    const id = c.body.id as string;
+    const m1 = (await post(admin, `/admin/academy/courses/${id}/modules`, { title: 'Module one' })).body.id as string;
+    const m2 = (await post(admin, `/admin/academy/courses/${id}/modules`, { title: 'Module two' })).body.id as string;
+    const l1 = (await post(admin, `/admin/academy/modules/${m1}/lessons`, { title: 'Lesson one', type: 'text', body: 'First synthetic lesson.', est_minutes: 2 })).body.id as string;
+    const l2 = (await post(admin, `/admin/academy/modules/${m1}/lessons`, { title: 'Lesson two', type: 'text', body: 'Second synthetic lesson.', est_minutes: 2 })).body.id as string;
+    await post(admin, `/admin/academy/modules/${m2}/lessons`, { title: 'Lesson three', type: 'text', body: 'Third synthetic lesson.', est_minutes: 2 });
+    const quiz = (await post(admin, `/admin/academy/courses/${id}/quizzes`, { title: 'Final', is_final: true, questions_per_attempt: 2, time_limit_min: 10 })).body.id as string;
+    for (let i = 1; i <= 3; i++) await post(admin, `/admin/academy/quizzes/${quiz}/questions`, { stem: `Authoring question ${i}?`, options: opts, correct_option_ids: ['a'] });
+
+    // Ordering: modules and lessons swap with their neighbour; the edges refuse.
+    expect((await post(admin, `/admin/academy/modules/${m1}/move`, { direction: 'up' })).body.error.code).toBe('ALREADY_AT_EDGE');
+    expect((await post(admin, `/admin/academy/modules/${m2}/move`, { direction: 'up' })).body.position).toBe(1);
+    expect((await post(admin, `/admin/academy/lessons/${l2}/move`, { direction: 'up' })).body.position).toBe(1);
+    let d = (await get(admin, `/admin/academy/courses/${id}`)).body;
+    expect(d.modules.map((m: { title: string }) => m.title)).toEqual(['Module two', 'Module one']);
+    expect(d.modules[1].lessons.map((l: { id: string }) => l.id)).toEqual([l2, l1]);
+    // Public outline follows the same order once published (checked below).
+
+    // Edits: text is sanitized; a module is renamed; the assessment shape may change while nobody has attempted it.
+    expect((await patch(admin, `/admin/academy/courses/${id}`, { title: 'Synthetic Authoring Course (rev)', summary: '<b>Plain</b> summary' })).status).toBe(200);
+    expect((await patch(admin, `/admin/academy/lessons/${l1}`, { body: '<img src=x onerror=alert(1)>Revised text.', est_minutes: 3 })).status).toBe(200);
+    expect((await patch(admin, `/admin/academy/lessons/${l1}`, { file_id: crypto.randomUUID() })).body.error.code).toBe('VALIDATION_ERROR'); // a text lesson has no file
+    expect((await patch(admin, `/admin/academy/modules/${m1}`, { title: 'Module one (rev)' })).status).toBe(200);
+    expect((await patch(admin, `/admin/academy/quizzes/${quiz}`, { time_limit_min: 12 })).status).toBe(200);
+    expect((await patch(admin, `/admin/academy/courses/${id}`, {})).status).toBe(400);
+    const course = await ctx.owner.academyCourse.findUniqueOrThrow({ where: { id } });
+    expect([course.summary, (await ctx.owner.academyLesson.findUniqueOrThrow({ where: { id: l1 } })).bodySanitized]).toEqual(['Plain summary', 'Revised text.']);
+    // Only academy:manage may author.
+    expect((await get(fin1, `/admin/academy/courses/${id}`)).status).toBe(403);
+    expect((await patch(fin1, `/admin/academy/courses/${id}`, { title: 'Hijacked title' })).status).toBe(403);
+
+    // Publication controls: publish → unpublish (nobody enrolled) → publish.
+    expect((await post(admin, `/admin/academy/courses/${id}/publish`)).body.status).toBe('published');
+    expect((await post(admin, `/admin/academy/courses/${id}/unpublish`)).body.status).toBe('draft');
+    expect((await post(admin, `/admin/academy/courses/${id}/publish`)).body.status).toBe('published');
+    const slug = course.slug;
+    expect((await get(null, `/academy/courses/${slug}`)).body.outline.map((m: { title: string }) => m.title)).toEqual(['Module two', 'Module one (rev)']);
+    // A published assessment keeps enough active questions to serve an attempt.
+    const qs = await ctx.owner.academyQuestion.findMany({ where: { quizId: quiz }, orderBy: { createdAt: 'asc' } });
+    expect((await post(admin, `/admin/academy/questions/${qs[2]!.id}/deactivate`)).status).toBe(200);
+    expect((await post(admin, `/admin/academy/questions/${qs[1]!.id}/deactivate`)).body.error.code).toBe('BANK_BELOW_MINIMUM');
+    expect((await post(admin, `/admin/academy/questions/${qs[2]!.id}/reactivate`)).body.active).toBe(true);
+
+    // A learner enrolls (free) and starts the assessment: the served questions are now part of a scored record.
+    const s = await newUser(ctx, 'acauthor');
+    const co = await post(s, `/academy/courses/${id}/checkout`, { course_terms_version_id: terms.course, refund_policy_version_id: terms.refund });
+    expect([co.status, co.body.status]).toEqual([200, 'active']);
+    expect((await post(admin, `/admin/academy/courses/${id}/unpublish`)).body.error.code).toBe('ENROLLMENTS_EXIST');
+    expect((await patch(admin, `/admin/academy/courses/${id}`, { gst_mode: 'exempt' })).body.error.code).toBe('ENROLLMENTS_EXIST');
+    expect((await patch(admin, `/admin/academy/lessons/${l1}`, { required: false })).body.error.code).toBe('ENROLLMENTS_EXIST');
+    const att = await post(s, `/academy/quizzes/${quiz}/attempts`);
+    expect(att.status).toBe(201);
+    const served = att.body.questions.map((q: { id: string }) => q.id) as string[];
+    const unserved = qs.map((q) => q.id).find((x) => !served.includes(x))!;
+    expect((await patch(admin, `/admin/academy/questions/${served[0]}`, { stem: 'Changed?', options: opts, correct_option_ids: ['b'] })).body.error.code).toBe('QUESTION_IN_USE');
+    expect((await patch(admin, `/admin/academy/quizzes/${quiz}`, { questions_per_attempt: 3 })).body.error.code).toBe('ASSESSMENT_IN_USE');
+    expect((await patch(admin, `/admin/academy/courses/${id}`, { pass_mark_pct: 10 })).body.error.code).toBe('ASSESSMENT_IN_USE');
+    // The database refuses the same changes from the application role, even past the service.
+    await expect(ctx.appDb.academyQuestion.update({ where: { id: served[0] }, data: { correctOptionIds: ['b'] } })).rejects.toThrow(/ACADEMY_GUARD/);
+    await expect(ctx.appDb.academyQuiz.update({ where: { id: quiz }, data: { questionsPerAttempt: 1 } })).rejects.toThrow(/ACADEMY_GUARD/);
+    await expect(ctx.appDb.academyLesson.delete({ where: { id: l2 } })).rejects.toThrow(/ACADEMY_GUARD/);
+    await expect(ctx.appDb.academyQuestion.delete({ where: { id: unserved } })).rejects.toThrow(/ACADEMY_GUARD/);
+    // An unserved question is still edited in place.
+    expect((await patch(admin, `/admin/academy/questions/${unserved}`, { stem: 'Authoring question, revised?', options: opts, correct_option_ids: ['a'] })).status).toBe(200);
+
+    // Replace a served question with a different key: the open attempt is still scored on the key it was served with.
+    const rep = await post(admin, `/admin/academy/questions/${served[0]}/replace`, { stem: 'Corrected question?', options: opts, correct_option_ids: ['b'] });
+    expect([rep.status, rep.body.replaces_question_id]).toEqual([201, served[0]]);
+    expect((await post(admin, `/admin/academy/questions/${served[0]}/replace`, { stem: 'Again?', options: opts, correct_option_ids: ['a'] })).body.error.code).toBe('ALREADY_REPLACED');
+    expect((await post(admin, `/admin/academy/questions/${served[0]}/reactivate`)).body.error.code).toBe('ALREADY_REPLACED');
+    const sub = await post(s, `/academy/attempts/${att.body.attempt_id}/submit`, { answers: Object.fromEntries(served.map((q) => [q, ['a']])) });
+    expect([sub.body.score_pct, sub.body.passed]).toEqual(['100.00', true]);
+    d = (await get(admin, `/admin/academy/courses/${id}`)).body;
+    const fin = d.quizzes[0];
+    expect(fin.questions.find((q: { id: string }) => q.id === served[0])).toMatchObject({ active: false, served: true });
+    expect(fin.questions.find((q: { id: string }) => q.id === rep.body.id)).toMatchObject({ active: true, served: false, replaces_question_id: served[0], correct_option_ids: ['b'] });
+    expect(await ctx.owner.auditLog.count({ where: { action: { in: ['course.updated', 'course.module_moved', 'course.lesson_moved', 'course.unpublished', 'question.replaced', 'question.updated'] } } }))
+      .toBeGreaterThanOrEqual(6);
+
+    // Archive freezes the course: no edits, no new content.
+    expect((await post(admin, `/admin/academy/courses/${id}/archive`)).body.status).toBe('archived');
+    expect((await patch(admin, `/admin/academy/courses/${id}`, { title: 'After archive' })).body.error.code).toBe('COURSE_ARCHIVED');
+    expect((await post(admin, `/admin/academy/courses/${id}/modules`, { title: 'Late module' })).body.error.code).toBe('COURSE_ARCHIVED');
+    expect((await post(admin, `/admin/academy/lessons/${l1}/move`, { direction: 'down' })).body.error.code).toBe('COURSE_ARCHIVED');
+  });
+});
+

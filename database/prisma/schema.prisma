@@ -1628,6 +1628,7 @@ model AcademyModule {
   position  Int
   title     String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
 
   course  AcademyCourse   @relation(fields: [courseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   lessons AcademyLesson[]
@@ -1648,6 +1649,7 @@ model AcademyLesson {
   estMinutes    Int      @default(5) @map("est_minutes")
   required      Boolean  @default(true)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime? @map("updated_at") @db.Timestamptz(6)
 
   module AcademyModule @relation(fields: [moduleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
@@ -1665,9 +1667,11 @@ model AcademyQuiz {
   questionsPerAttempt Int      @map("questions_per_attempt")
   timeLimitMin        Int      @default(30) @map("time_limit_min")
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime? @map("updated_at") @db.Timestamptz(6)
 
   course    AcademyCourse     @relation(fields: [courseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   questions AcademyQuestion[]
+  attempts  AcademyQuizAttempt[]
 
   @@map("academy_quizzes")
 }
@@ -1680,8 +1684,13 @@ model AcademyQuestion {
   correctOptionIds String[] @map("correct_option_ids")
   active           Boolean  @default(true)
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// A question served in an attempt is never edited in place; it is replaced by a new question that names it here.
+  replacesQuestionId String?   @unique(map: "academy_questions_replaced_once") @map("replaces_question_id") @db.Uuid
+  updatedAt          DateTime? @map("updated_at") @db.Timestamptz(6)
 
-  quiz AcademyQuiz @relation(fields: [quizId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  quiz        AcademyQuiz      @relation(fields: [quizId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replaces    AcademyQuestion? @relation("QuestionReplacement", fields: [replacesQuestionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replacedBy  AcademyQuestion? @relation("QuestionReplacement")
 
   @@index([quizId, active], map: "academy_questions_quiz_idx")
   @@map("academy_questions")
@@ -1751,6 +1760,7 @@ model AcademyQuizAttempt {
   extraGranted      Boolean   @default(false) @map("extra_granted")
 
   enrollment AcademyEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  quiz       AcademyQuiz       @relation(fields: [quizId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([enrollmentId, quizId, attemptNo], map: "academy_quiz_attempts_key")
   @@map("academy_quiz_attempts")

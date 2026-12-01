@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatRupees, parseRupees } from '@/lib/format';
 import { useLoad } from '@/lib/use-load';
+import { AcademyCourseEditor } from './academy-course-editor';
 import { Segmented } from './kit';
 import { Alerts } from './ui';
 
@@ -28,6 +29,7 @@ export function AcademyConsole({ roles }: { roles: string[] }) {
   const canMoney = roles.includes('finance');
   const [view, setView] = useState<View>(canContent ? 'Courses' : canEnrol ? 'Enrollments' : 'Payments');
   const [msg, setMsg] = useState<{ error?: string; notice?: string }>({});
+  const [editId, setEditId] = useState<string | null>(null);
   const courses = useLoad(useCallback(() => (canContent ? api<Course[]>('/admin/academy/courses') : Promise.resolve([] as Course[])), [canContent]));
   const enrollments = useLoad(useCallback(() => (canEnrol ? api<Enrollment[]>('/admin/academy/enrollments') : Promise.resolve([] as Enrollment[])), [canEnrol]));
   const orders = useLoad(useCallback(() => (canMoney ? api<Order[]>('/admin/academy/payments') : Promise.resolve([] as Order[])), [canMoney]));
@@ -66,6 +68,7 @@ export function AcademyConsole({ roles }: { roles: string[] }) {
           <input className="input" name="summary" placeholder="Summary" aria-label="Summary" />
           <button className="btn sm:col-span-2">Create draft</button>
         </form>
+        {editId && <AcademyCourseEditor key={editId} courseId={editId} onClose={() => setEditId(null)} onChanged={() => void courses.reload()} />}
         <section className="card card-flush"><div className="overflow-x-auto"><table className="table">
           <thead><tr><th>Course</th><th>Price</th><th>Content</th><th>Status</th><th /></tr></thead>
           <tbody>{(courses.data ?? []).map((c) => (
@@ -75,6 +78,7 @@ export function AcademyConsole({ roles }: { roles: string[] }) {
               <td className="text-sm">{c.modules} modules · {c.lessons} lessons<div className="text-xs muted">{c.quizzes.map((q) => `${q.title}${q.is_final ? ' (final)' : ''}: ${q.bank} questions`).join('; ')}</div></td>
               <td><span className="badge">{c.status}</span></td>
               <td className="space-x-1 whitespace-nowrap">
+                <button className="btn btn-sm" onClick={() => { setEditId(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Edit</button>
                 <button className="btn btn-secondary btn-sm" onClick={() => { const t = ask('Module title', 1); if (t) void act(() => post(`/admin/academy/courses/${c.id}/modules`, { title: t }), 'Module added.'); }}>+ Module</button>
                 <button className="btn btn-secondary btn-sm" onClick={() => { const n = Number(window.prompt('Questions per attempt', '10')); if (n > 0) void act(() => post(`/admin/academy/courses/${c.id}/quizzes`, { title: 'Final assessment', is_final: true, questions_per_attempt: n, time_limit_min: 30 }), 'Final assessment added.'); }}>+ Final</button>
                 {c.status === 'draft' && <button className="btn btn-sm" onClick={() => act(() => post(`/admin/academy/courses/${c.id}/publish`), 'Published.')}>Publish</button>}
