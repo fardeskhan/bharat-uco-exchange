@@ -196,11 +196,14 @@ export class DealFulfilmentService {
       const det = await this.determinations.postInTx(tx, deal.id, deal.currentDeterminationId, { method: 'mutual_agreement', final_qty_kg: qty,
         dispatched_qty_kg: (dispatch?.confirmedValues as { qty_kg?: string } | null)?.qty_kg ?? null,
         received_qty_kg: (receipt?.confirmedValues as { qty_kg?: string } | null)?.qty_kg ?? null,
-        rationale: 'Both parties confirmed the same quantity (§13.8 quantity/confirm)' }, userId, req);
+        rationale: 'Both parties confirmed the same quantity (§13.8 quantity/confirm)' }, userId, req, { withdrawsAppeal: true });
       const now = new Date();
+      const withdrawn = await this.withdrawAppealsByAgreement(tx, deal.id, det.determination_id, qty, userId, now, req);
       const closed = await this.closeByAgreement(tx, deal.id, det.determination_id, qty, now, req);
+      if (withdrawn.length && !closed.length) await this.releaseHoldIfClear(tx, deal.id, now, 'appeal withdrawn by mutual agreement (§11.18)', withdrawn, req);
       const status = await this.tryComplete(tx, deal.id, now, req);
-      return { deal_id: deal.id, status: status === 'completed' ? status : det.deal_status, agreed: true, determination: det, closed_dispute_ids: closed };
+      return { deal_id: deal.id, status: status === 'completed' ? status : det.deal_status, agreed: true, determination: det,
+        closed_dispute_ids: [...withdrawn, ...closed], appeals_withdrawn: withdrawn };
     });
   }
 
@@ -274,11 +277,33 @@ export class DealFulfilmentService {
       await this.audit.write(tx, { action: 'dispute.closed_by_agreement', resourceType: 'dispute', resourceId: d.id,
         before: { status: d.status }, after: { status: 'closed', outcome: 'mutual_agreement', determination_id: determinationId, qty_kg: qty } }, req);
     }
-    if (rows.length > 0 && (await this.activeOrResolvedDealDisputes(tx, dealId, now)) === 0) {
-      await tx.dealPass.update({ where: { id: dealId }, data: { disputeHold: false } });
-      await tx.commissionObligation.updateMany({ where: { dealId }, data: { disputeHold: false } });
-      await this.audit.write(tx, { action: 'deal.hold_released', resourceType: 'deal', resourceId: dealId,
-        after: { reason: 'quantity dispute closed by bilateral agreement (SPEC-44)', dispute_ids: rows.map((d) => d.id) } }, req);
+    if (rows.length > 0) await this.releaseHoldIfClear(tx, dealId, now, 'quantity dispute closed by bilateral agreement (SPEC-44)', rows.map((d) => d.id), req);
+    return rows.map((d) => d.id);
+  }
+
+  /** The deal and obligation holds are released only when no other deal-affecting dispute remains active or resolved. */
+  private async releaseHoldIfClear(tx: Tx, dealId: string, now: Date, reason: string, disputeIds: string[], req?: AppRequest) {
+    if ((await this.activeOrResolvedDealDisputes(tx, dealId, now)) !== 0) return;
+    await tx.dealPass.update({ where: { id: dealId }, data: { disputeHold: false } });
+    await tx.commissionObligation.updateMany({ where: { dealId }, data: { disputeHold: false } });
+    await this.audit.write(tx, { action: 'deal.hold_released', resourceType: 'deal', resourceId: dealId, after: { reason, dispute_ids: disputeIds } }, req);
+  }
+
+  /**
+   * §9.4 step 3, §11.18 "appealed → closed (appeal withdrawn)": a mutual_agreement determination posted while a deal dispute is
+   * appealed closes that dispute in the same transaction, and every undecided appeal on it is recorded as `withdrawn` (decided by the
+   * party user whose confirmation completed the agreement). The merits outcome of the resolution is kept; the agreed quantity is the
+   * new current determination. A pending appeal-decision proposal then fails as stale when a checker tries to approve it.
+   */
+  private async withdrawAppealsByAgreement(tx: Tx, dealId: string, determinationId: string, qty: string, userId: string, now: Date,
+    req?: AppRequest): Promise<string[]> {
+    const rows = await tx.dispute.findMany({ where: { subjectType: 'deal', subjectId: dealId, status: 'appealed' } });
+    for (const d of rows) {
+      const r = await tx.dispute.updateMany({ where: { id: d.id, status: 'appealed' }, data: { status: 'closed', closedAt: now } });
+      if (r.count !== 1) throw new AppError(409, 'DISPUTE_CHANGED', 'The dispute changed while closing it. Try again.');
+      const a = await tx.disputeAppeal.updateMany({ where: { disputeId: d.id, decidedAt: null }, data: { decision: 'withdrawn', decidedBy: userId, decidedAt: now } });
+      await this.audit.write(tx, { action: 'dispute.appeal_withdrawn', resourceType: 'dispute', resourceId: d.id, before: { status: 'appealed' },
+        after: { status: 'closed', outcome: d.outcome, appeals_withdrawn: a.count, determination_id: determinationId, qty_kg: qty } }, req);
     }
     return rows.map((d) => d.id);
   }

@@ -130,6 +130,38 @@ describe('M6 deal quantity dispute: review, maker-checker resolution, appeal (§
     await expect(ctx.appDb.disputeAppeal.update({ where: { id: appeal.id }, data: { decision: 'upheld_original' } })).rejects.toThrow(/APPEAL_GUARD/);
   });
 
+  it('§9.4 step 3 / §11.18: a mutual agreement during the appeal posts, closes the dispute and records the appeal as withdrawn, in one transaction', async () => {
+    const { dealId, disputeId } = await quantityDispute();
+    await claimed(disputeId);
+    const file = await sellerEvidence(disputeId);
+    const p = await staff(t.compliance, `/admin/disputes/${disputeId}/propose`, { outcome: 'adjusted', rationale: 'Split the difference at 950 kg.',
+      evidence_refs: [file], effects: { determination: { final_qty_kg: '950' } }, reason: 'Resolve' });
+    expect((await approve(p.body.id)).status).toBe(200);
+    const ap = await http(ctx).post(`${API}/disputes/${disputeId}/appeal`).set(S(t)).set('Idempotency-Key', crypto.randomUUID())
+      .send({ grounds: 'The dispatch slip shows 1,000 kg was loaded (synthetic).', evidence_file_ids: [] });
+    expect(ap.body.status).toBe('appealed');
+    // An appeal decision is proposed but not yet approved when the parties settle between themselves.
+    const dec = await staff(sa2, `/admin/disputes/${disputeId}/appeal-decision`, { decision: 'upheld_original', rationale: 'Original stands on the evidence.', reason: 'Appeal' });
+    expect(dec.status).toBe(202);
+    const current = (await deal(dealId)).currentDeterminationId;
+    const confirm = (who: Record<string, string>) => http(ctx).post(`${API}/deals/${dealId}/quantity/confirm`).set(who).set('Idempotency-Key', crypto.randomUUID())
+      .send({ qty_kg: '980', expected_determination_id: current });
+    expect((await confirm(B(t))).body.agreed).toBe(false);
+    const both = await confirm(S(t));
+    expect([both.status, both.body.agreed, both.body.appeals_withdrawn], JSON.stringify(both.body)).toEqual([200, true, [disputeId]]);
+    const d = await dispute(disputeId);
+    expect([d.status, d.outcome]).toEqual(['closed', 'adjusted']); // the merits outcome stands; the agreed quantity is the new determination
+    const appeal = await ctx.owner.disputeAppeal.findFirstOrThrow({ where: { disputeId } });
+    expect([appeal.decision, appeal.decidedAt !== null, appeal.newAdminActionId]).toEqual(['withdrawn', true, null]);
+    const dl = await deal(dealId);
+    const det = await ctx.owner.dealQuantityDetermination.findUniqueOrThrow({ where: { id: dl.currentDeterminationId! } });
+    expect([det.method, det.finalQtyKg.toFixed(3), dl.disputeHold]).toEqual(['mutual_agreement', '980.000', false]);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'dispute.appeal_withdrawn', resourceId: disputeId } })).toBe(1);
+    // The pending appeal decision can no longer execute.
+    expect((await approve(dec.body.id, ir)).status).not.toBe(200);
+    expect((await dispute(disputeId)).status).toBe('closed');
+  });
+
   it('a voided outcome voids the deal and reverses the commission; the appeal window then closes it and releases the hold', async () => {
     const { dealId, disputeId } = await quantityDispute();
     await claimed(disputeId);

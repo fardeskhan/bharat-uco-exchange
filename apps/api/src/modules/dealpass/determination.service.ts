@@ -62,7 +62,7 @@ export class DeterminationService {
 
   /** For callers that already hold a transaction (receipt, quantity confirm, amendment acceptance — Increment 2). */
   async postInTx(tx: Tx, dealId: string, expectedCurrentId: string | null, input: DeterminationInput, actorUserId: string | null,
-    req?: AppRequest): Promise<PostedDetermination> {
+    req?: AppRequest, opts: { withdrawsAppeal?: boolean } = {}): Promise<PostedDetermination> {
     const parsed = DeterminationPayload.safeParse(input);
     if (!parsed.success) throw Errors.validation(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
     const p = parsed.data;
@@ -70,7 +70,10 @@ export class DeterminationService {
       throw Errors.business('METHOD_NOT_AVAILABLE', `Determinations of method ${p.method} are made by an approved dispute resolution.`);
     }
     if (!(M4_METHODS as readonly string[]).includes(p.method)) throw Errors.validation([{ path: 'method', message: 'Unknown method' }]);
-    return this.core(tx, dealId, expectedCurrentId, p, actorUserId, req, {});
+    // §9.4 step 3: a mutual agreement is the one party source allowed during an appeal, and only when the caller withdraws the
+    // appeal in the same transaction (§11.18 appealed → closed, appeal decision `withdrawn`).
+    const withdrawsAppeal = opts.withdrawsAppeal === true && p.method === 'mutual_agreement';
+    return this.core(tx, dealId, expectedCurrentId, p, actorUserId, req, { withdrawsAppeal });
   }
 
   /**
@@ -88,7 +91,7 @@ export class DeterminationService {
   }
 
   private async core(tx: Tx, dealId: string, expectedCurrentId: string | null, p: z.output<typeof DeterminationPayload>, actorUserId: string | null,
-    req: AppRequest | undefined, o: { adminActionId?: string; appealDecision?: boolean }): Promise<PostedDetermination> {
+    req: AppRequest | undefined, o: { adminActionId?: string; appealDecision?: boolean; withdrawsAppeal?: boolean }): Promise<PostedDetermination> {
 
     // 1. Lock the deal.
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM deal_passes WHERE id = ${dealId}::uuid FOR UPDATE`;
@@ -100,10 +103,9 @@ export class DeterminationService {
       throw new AppError(409, 'STALE_DETERMINATION', 'Another determination was posted for this deal. Reload and try again.');
     }
 
-    // 3. Appeal guard. A mutual agreement would close the appeal as withdrawn (§11.18) — that dispute transition is M6, so in
-    // this release an appealed dispute refuses every M4 source.
-    // The appeal decision itself is the one writer allowed while the appeal is pending.
-    if (!o.appealDecision && await tx.dispute.count({ where: { subjectType: 'deal', subjectId: dealId, status: 'appealed' } })) {
+    // 3. Appeal guard (§9.4 step 3). While an appeal is pending, only the appeal decision and a mutual agreement that withdraws the
+    // appeal in this same transaction (§11.18) may post; every other source is refused.
+    if (!o.appealDecision && !o.withdrawsAppeal && await tx.dispute.count({ where: { subjectType: 'deal', subjectId: dealId, status: 'appealed' } })) {
       throw Errors.business('APPEAL_PENDING', 'An appeal is pending on this deal.');
     }
 
