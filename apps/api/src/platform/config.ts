@@ -54,6 +54,16 @@ const schema = z.object({
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
   // "Production configuration" (G-01, A-05): verification requires a counsel-confirmed checklist. Mandatory outside local/test.
   ENFORCE_COUNSEL_CONFIRMATION: z.enum(['true', 'false']).default('false'),
+  // Release B Academy payments (B21, §7.1). "off": paid checkout is refused (free courses still enrol). "capture": a local gateway
+  // simulator with real HMAC signatures (local and tests only). "razorpay": the Razorpay API with a dedicated Academy account; live
+  // keys are refused until B21 merchant activation and G3 (live use is BLOCKED).
+  ACADEMY_GATEWAY_MODE: z.enum(['off', 'capture', 'razorpay']).default('off'),
+  ACADEMY_GATEWAY_KEY_ID: z.string().optional().default(''),
+  ACADEMY_GATEWAY_KEY_SECRET: z.string().optional().default(''),
+  ACADEMY_GATEWAY_WEBHOOK_SECRET: z.string().optional().default(''),
+  RAZORPAY_API_URL: z.string().url().default('https://api.razorpay.com/v1'),
+  // Academy checkout requires counsel-approved course terms and refund policy (§8.4, G3-L1). Only local and test may bypass it.
+  ACADEMY_ALLOW_UNAPPROVED_TERMS: z.enum(['true', 'false']).default('false'),
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_USER_PER_MIN: z.coerce.number().int().positive().default(300),
 });
@@ -111,6 +121,22 @@ export function loadConfig(overrides: Partial<Record<keyof AppConfig, string>> =
   }
   if (parsed.data.APP_ENV !== 'test' && !parsed.data.TURNSTILE_VERIFY_URL.startsWith('https://')) {
     throw new Error('Invalid configuration: TURNSTILE_VERIFY_URL must use https outside tests');
+  }
+  const g = parsed.data;
+  if (g.ACADEMY_GATEWAY_MODE === 'capture' && g.APP_ENV === 'staging') {
+    throw new Error('Invalid configuration: ACADEMY_GATEWAY_MODE=capture is a simulator for local and tests only');
+  }
+  if (g.ACADEMY_GATEWAY_MODE !== 'off' && (g.ACADEMY_GATEWAY_KEY_SECRET.length < 16 || g.ACADEMY_GATEWAY_WEBHOOK_SECRET.length < 16 || !g.ACADEMY_GATEWAY_KEY_ID)) {
+    throw new Error('Invalid configuration: an Academy gateway needs ACADEMY_GATEWAY_KEY_ID, ACADEMY_GATEWAY_KEY_SECRET and ACADEMY_GATEWAY_WEBHOOK_SECRET (dedicated Academy account)');
+  }
+  if (g.ACADEMY_GATEWAY_MODE === 'razorpay') {
+    if (/^rzp_live_/.test(g.ACADEMY_GATEWAY_KEY_ID)) {
+      throw new Error('Invalid configuration: live Razorpay keys are refused — B21 merchant activation and G3 are not complete (live use is BLOCKED)');
+    }
+    if (!g.RAZORPAY_API_URL.startsWith('https://')) throw new Error('Invalid configuration: RAZORPAY_API_URL must use https');
+  }
+  if (g.ACADEMY_ALLOW_UNAPPROVED_TERMS === 'true' && g.APP_ENV === 'staging') {
+    throw new Error('Invalid configuration: staging may not bypass counsel-approved Academy terms (ACADEMY_ALLOW_UNAPPROVED_TERMS)');
   }
   if (parsed.data.APP_ENV === 'staging' && parsed.data.ENFORCE_COUNSEL_CONFIRMATION !== 'true') {
     throw new Error('Invalid configuration: staging must enforce counsel-confirmed checklists (ENFORCE_COUNSEL_CONFIRMATION=true)');

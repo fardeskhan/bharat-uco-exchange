@@ -53,23 +53,23 @@ describe('dashboard figures come from rows, exactly', () => {
 describe('sidebar navigation follows the membership', () => {
   it('aggregator owner sees the full trading set', () => {
     expect(labels(m('aggregator', 'org_owner'))).toEqual(['Dashboard', 'Marketplace', 'My Listings', 'Bids & Offers', 'Orders', 'Collections', 'Inventory',
-      'Market Rates', 'Organization & Team', 'Documents', 'Commission & Billing', 'Disputes', 'Settings']);
+      'Market Rates', 'Academy', 'Organization & Team', 'Documents', 'Commission & Billing', 'Disputes', 'Settings']);
   });
   it('finance staff see billing only; agents see their pickups', () => {
-    expect(labels(m('aggregator', 'org_finance_staff'))).toEqual(['Dashboard', 'Organization', 'Commission & Billing', 'Disputes', 'Settings']);
-    expect(labels(m('aggregator', 'collection_agent'))).toEqual(['Dashboard', 'My Pickups', 'Organization', 'Disputes', 'Settings']);
+    expect(labels(m('aggregator', 'org_finance_staff'))).toEqual(['Dashboard', 'Academy', 'Organization', 'Commission & Billing', 'Disputes', 'Settings']);
+    expect(labels(m('aggregator', 'collection_agent'))).toEqual(['Dashboard', 'My Pickups', 'Academy', 'Organization', 'Disputes', 'Settings']);
   });
   it('buyers have no listings, collections or inventory; generators no trading', () => {
-    expect(labels(m('buyer', 'org_staff'))).toEqual(['Dashboard', 'Marketplace', 'Bids & Offers', 'Orders', 'Market Rates', 'Organization', 'Disputes', 'Settings']);
-    expect(labels(m('generator', 'org_owner'))).toEqual(['Dashboard', 'Collections', 'Organization & Team', 'Documents', 'Commission & Billing', 'Disputes', 'Settings']);
+    expect(labels(m('buyer', 'org_staff'))).toEqual(['Dashboard', 'Marketplace', 'Bids & Offers', 'Orders', 'Market Rates', 'Academy', 'Organization', 'Disputes', 'Settings']);
+    expect(labels(m('generator', 'org_owner'))).toEqual(['Dashboard', 'Collections', 'Academy', 'Organization & Team', 'Documents', 'Commission & Billing', 'Disputes', 'Settings']);
   });
   it('unverified organizations and users without one see no trading pages', () => {
-    expect(labels(m('aggregator', 'org_owner', { verification_status: 'draft' }))).toEqual(['Dashboard', 'Organization & Team', 'Documents',
+    expect(labels(m('aggregator', 'org_owner', { verification_status: 'draft' }))).toEqual(['Dashboard', 'Academy', 'Organization & Team', 'Documents',
       'Commission & Billing', 'Disputes', 'Settings']);
-    expect(labels(null)).toEqual(['Dashboard', 'Settings']);
+    expect(labels(null)).toEqual(['Dashboard', 'Academy', 'Settings']);
   });
   it('COSMY Group staff get the admin console entry', () => {
-    expect(labels(null, { staff: true })).toEqual(['Dashboard', 'Settings', 'Admin Console']);
+    expect(labels(null, { staff: true })).toEqual(['Dashboard', 'Academy', 'Settings', 'Admin Console']);
     // Branding: the staff section names the operator (the legal entity), not the product.
     expect(navFor(null, { staff: true }).at(-1)!.title).toBe('COSMY Group');
   });

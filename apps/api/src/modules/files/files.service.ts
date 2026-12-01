@@ -100,7 +100,25 @@ export class FilesService implements OnModuleInit {
     return { url, expires_in: GET_TTL_S };
   }
 
-  private async issueUpload(orgId: string, userId: string, bucket: Bucket, purposeCode: string, mime: string, sizeBytes: number, req: AppRequest) {
+  /** Release B: Academy Admin uploads course content (lesson PDFs, video files) into the private academy bucket (§8.1, B23). */
+  async academyUploadUrl(staffUserId: string, input: { mime: string; size_bytes: number }, req: AppRequest) {
+    return this.issueUpload(null, staffUserId, 'academy', 'academy_content', input.mime, input.size_bytes, req);
+  }
+
+  async academyComplete(fileId: string, staffUserId: string, req: AppRequest) {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, uploadedBy: staffUserId, purpose: 'academy_content' } });
+    if (!f) throw Errors.notFound();
+    return this.verify(f, req);
+  }
+
+  /** A 5-minute signed URL for a verified academy content file; the caller has already checked the enrollment (§8.1, §8.4). */
+  async academyContentUrl(fileId: string): Promise<{ url: string; expires_in: number }> {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, bucket: 'academy', purpose: 'academy_content', uploadStatus: 'verified' } });
+    if (!f) throw Errors.notFound();
+    return { url: await this.sign(f), expires_in: GET_TTL_S };
+  }
+
+  private async issueUpload(orgId: string | null, userId: string, bucket: Bucket, purposeCode: string, mime: string, sizeBytes: number, req: AppRequest) {
     const input = { mime, size_bytes: sizeBytes, purpose: purposeCode };
     const purpose = { bucket };
     const ctx = { orgId };
@@ -111,7 +129,7 @@ export class FilesService implements OnModuleInit {
     }
     const id = randomUUID();
     // Object keys never contain user-supplied names (§16.10): {org_id}/{yyyy}/{uuid}.{ext} inside the purpose bucket.
-    const objectKey = `${ctx.orgId}/${new Date().getUTCFullYear()}/${id}.${type.ext}`;
+    const objectKey = `${ctx.orgId ?? 'cosmy'}/${new Date().getUTCFullYear()}/${id}.${type.ext}`;
     const file = await this.prisma.$transaction(async (tx) => {
       const f = await tx.file.create({ data: { id, orgId: ctx.orgId, bucket: purpose.bucket, objectKey, mime: input.mime,
         sizeBytes: input.size_bytes, uploadedBy: userId, purpose: input.purpose } });

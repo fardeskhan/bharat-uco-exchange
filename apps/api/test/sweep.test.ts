@@ -22,6 +22,10 @@ const EXPECTED_PUBLIC = new Set([
   'POST /api/v1/auth/otp/verify',
   'GET /api/v1/health', // liveness
   'GET /api/v1/health/ready', // readiness: database check, no secrets
+  'GET /api/v1/academy/courses', // Release B public catalogue (§13.4): published courses only
+  'GET /api/v1/academy/courses/:slug',
+  'GET /api/v1/public/certificates/verify/:code', // §8.2: name, course, date, status only; 30/min/IP
+  'POST /api/v1/academy-payments/webhook', // §8.4: gateway webhook, HMAC over the raw body with the webhook secret
 ]);
 
 function collectRoutes(): RouteDef[] {

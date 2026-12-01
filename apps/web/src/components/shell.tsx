@@ -16,7 +16,7 @@ const PUBLIC = ['/', '/login', '/register', '/verify-email', '/invite', '/forgot
 export function ShellSwitch({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (pathname === '/') return <>{children}</>;
-  if (PUBLIC.includes(pathname) || pathname === '/onboarding') return <AuthFrame>{children}</AuthFrame>;
+  if (PUBLIC.includes(pathname) || pathname === '/onboarding' || pathname.startsWith('/verify/')) return <AuthFrame>{children}</AuthFrame>;
   return <Suspense fallback={<FrameFallback>{children}</FrameFallback>}><AppShell>{children}</AppShell></Suspense>;
 }
 

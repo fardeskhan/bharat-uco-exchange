@@ -70,7 +70,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   pathRef.current = pathname;
   useEffect(() => onUnauthenticated(() => {
     reset();
-    if (!PUBLIC_PATHS.includes(pathRef.current)) router.push('/login');
+    if (!PUBLIC_PATHS.includes(pathRef.current) && !pathRef.current.startsWith('/verify/')) router.push('/login');
   }), [reset, router]);
 
   const signOut = useCallback(async () => {

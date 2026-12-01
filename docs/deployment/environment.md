@@ -123,6 +123,20 @@ Mobile OTP is a v3.2 P1 item, brought forward by the product owner on 1 December
 - Check the MSG91 delivery reports.
 - Confirm the template wording with counsel.
 
+## 3b. Academy payments (Release B) — not live
+
+Paid enrolment is **off** unless configured, and live use is blocked until B21 (Razorpay merchant activation with a dedicated Academy account, CORP-04), G3-L1 (counsel-approved terms and refund policy) and G3 are complete.
+
+| Variable | Secret | Purpose |
+|---|---|---|
+| `ACADEMY_GATEWAY_MODE` | no | `off` (default: paid checkout answers 503; free courses still enrol), `capture` (local simulator; refused on staging), `razorpay` |
+| `ACADEMY_GATEWAY_KEY_ID` | no | Gateway key id. Keys starting `rzp_live_` are refused |
+| `ACADEMY_GATEWAY_KEY_SECRET` | **yes** | Verifies checkout signatures; at least 16 characters |
+| `ACADEMY_GATEWAY_WEBHOOK_SECRET` | **yes** | Verifies webhooks over the raw body; configure the webhook URL `https://<api>/api/v1/academy-payments/webhook` on the Academy account only |
+| `RAZORPAY_API_URL` | no | Default `https://api.razorpay.com/v1`; must be https |
+| `ACADEMY_ALLOW_UNAPPROVED_TERMS` | no | `false` (default). Local and test only may set `true`; staging refuses it |
+
+The worker runs `academy-payment-reconcile` (every 15 min), `academy-refund-dispatch` and `academy-attempt-expiry` (every 5 min); install the queues with `node database/scripts/install-pgboss.js` after migrating.
 ## 4. Database migrations (Supabase staging)
 
 Migrations are additive and run as the owner role. Never run `prisma migrate reset` or `migrate dev` against staging.

@@ -62,6 +62,13 @@ import { AdminFinanceController, CommissionFinanceController } from './modules/c
 import { FinanceService } from './modules/commission/finance.service';
 import { FinanceActions } from './modules/commission/finance-actions';
 import { ReconciliationService } from './modules/commission/reconciliation.service';
+import { AcademyActions } from './modules/academy/academy-actions';
+import { AcademyAdminService } from './modules/academy/academy-admin.service';
+import { AcademyController, AdminAcademyController, PublicCertificatesController } from './modules/academy/academy.controller';
+import { AcademyService } from './modules/academy/academy.service';
+import { AcademyPaymentsController, AcademyWebhookController, AdminAcademyPaymentsController } from './modules/academy-payments/academy-payments.controller';
+import { AcademyPaymentsService } from './modules/academy-payments/academy-payments.service';
+import { AcademyGatewayProvider } from './modules/academy-payments/gateway';
 import { IntegrityService } from './modules/reporting/integrity.service';
 import { AdminAuditController, AdminReportsController } from './modules/reporting/reports.controller';
 import { ReportsService } from './modules/reporting/reports.service';
@@ -87,6 +94,8 @@ export class AppModule {
         DealsController, DealSettlementsController, CommissionController, AdminCommissionController, HealthController,
         AdminFinanceController, CommissionFinanceController, DisputesController, AdminDisputesController,
         AdminReportsController, AdminAuditController,
+        AcademyController, PublicCertificatesController, AdminAcademyController, AcademyPaymentsController, AcademyWebhookController,
+        AdminAcademyPaymentsController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -133,6 +142,11 @@ export class AppModule {
         DisputeActions,
         ReportsService,
         IntegrityService,
+        AcademyGatewayProvider,
+        AcademyService,
+        AcademyAdminService,
+        AcademyPaymentsService,
+        AcademyActions,
         DeterminationService,
         VersionHashService,
         RelatedPartyService,

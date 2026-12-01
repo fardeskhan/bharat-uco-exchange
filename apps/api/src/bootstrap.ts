@@ -11,6 +11,7 @@ import { AppConfig } from './platform/config';
 export async function createApp(config: AppConfig): Promise<INestApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
     logger: config.APP_ENV === 'test' ? ['error'] : ['log', 'warn', 'error'],
+    rawBody: true, // §8 control 2: gateway webhooks are verified over the raw request body, never a re-serialized one
   });
   app.setGlobalPrefix('api/v1');
   app.disable('x-powered-by');

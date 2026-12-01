@@ -23,6 +23,7 @@ export function navFor(m: Membership | null, opts: { staff?: boolean } = {}): Na
     if (FEATURES.inventory(m)) main.push({ href: '/inventory', label: 'Inventory', icon: 'box' });
     if (FEATURES.marketplace(m)) main.push({ href: '/market', label: 'Market Rates', icon: 'analytics' });
   }
+  main.push({ href: '/academy', label: 'Academy', icon: 'layers' }); // Release B: personal (the student), not organization-scoped
   const org: NavItem[] = [];
   if (m) org.push({ href: '/org', label: can(m, 'org:manage') ? 'Organization & Team' : 'Organization', icon: 'team' });
   if (m && can(m, 'org:manage')) org.push({ href: '/documents', label: 'Documents', icon: 'documents' });

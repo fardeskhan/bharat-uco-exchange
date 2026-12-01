@@ -17,6 +17,9 @@ export const JOB_QUEUES = [
   'dispute-deadlines', // hourly: SLA breach, evidence overdue (P-05), missed party response (P-04) — flags only, never a decision (AUD-03)
   'dispute-close', // hourly: resolved disputes past the B10 appeal window close; holds are released
   'integrity-nightly', // nightly: R1–R5, D1–D3 and mass balance together (§16.9, §19.6 criterion 5); flags only, nothing auto-corrected
+  'academy-payment-reconcile', // every 15 min: unpaid orders older than 30 min are fetched from the gateway; 24 h → expired (§8.4)
+  'academy-refund-dispatch', // every 5 min: approved refunds go to the gateway with the refund id as idempotency key (§11.17)
+  'academy-attempt-expiry', // every 5 min: in-progress quiz attempts past their deadline are scored and expired (§11.8)
 ] as const;
 
 export type JobQueue = (typeof JOB_QUEUES)[number];
@@ -36,6 +39,9 @@ export const JOB_SCHEDULES: Record<JobQueue, string> = {
   'dispute-deadlines': '40 * * * *', // hourly
   'dispute-close': '45 * * * *', // hourly
   'integrity-nightly': '30 3 * * *', // 03:30 IST, after the reconciliation and mass-balance runs
+  'academy-payment-reconcile': '*/15 * * * *',
+  'academy-refund-dispatch': '*/5 * * * *',
+  'academy-attempt-expiry': '*/5 * * * *',
   'deal-reservation-alert': '20 2 * * *', // 02:20 IST
   'claim-window-close': '35 * * * *', // hourly
 };

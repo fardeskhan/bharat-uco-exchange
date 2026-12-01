@@ -284,9 +284,73 @@ export const DISPUTE_LIFECYCLE = defineLifecycle({
   ],
 });
 
+// §11.6 Academy enrollment. Status pairs equal the academy_enrollments guard trigger (migration 20261204100000_academy).
+export const ACADEMY_ENROLLMENT_LIFECYCLE = defineLifecycle({
+  entity: 'academy_enrollment',
+  table: 'academy_enrollments',
+  column: 'status',
+  states: ['pending_payment', 'active', 'completed', 'suspended', 'revoked', 'refunded', 'cancelled'] as const,
+  transitions: [
+    { event: 'activate', from: ['pending_payment'], to: 'active', actor: 'Sys (verified capture, or a free course)', audit: 'enrollment.activated' },
+    { event: 'cancel', from: ['pending_payment'], to: 'cancelled', actor: 'User / Sys (order expired)', audit: 'enrollment.cancelled' },
+    { event: 'complete', from: ['active'], to: 'completed', actor: 'Sys (required lessons + final assessment passed)', audit: 'enrollment.completed' },
+    { event: 'suspend', from: ['active', 'completed'], to: 'suspended', actor: 'Sys (dispute, refund approval) / Academy Admin (reason)', audit: 'enrollment.suspended' },
+    { event: 'reinstate_active', from: ['suspended'], to: 'active', actor: 'Academy Admin / Sys (status_before_suspension)', audit: 'enrollment.reinstated' },
+    { event: 'reinstate_completed', from: ['suspended'], to: 'completed', actor: 'Academy Admin / Sys (status_before_suspension)', audit: 'enrollment.reinstated' },
+    { event: 'refund', from: ['active', 'completed', 'suspended'], to: 'refunded', actor: 'Sys (full refund processed, or chargeback lost)', audit: 'enrollment.refunded' },
+    { event: 'revoke', from: ['active', 'completed', 'suspended'], to: 'revoked', actor: 'Maker-checker (fraud or policy breach)', audit: 'enrollment.revoked' },
+  ],
+});
+
+// §11.9 Certificate.
+export const ACADEMY_CERTIFICATE_LIFECYCLE = defineLifecycle({
+  entity: 'academy_certificate',
+  table: 'academy_certificates',
+  column: 'status',
+  states: ['valid', 'suspended', 'revoked'] as const,
+  transitions: [
+    { event: 'suspend', from: ['valid'], to: 'suspended', actor: 'Sys (with the enrollment) / Academy Admin (reason)', audit: 'certificate.suspended' },
+    { event: 'reinstate', from: ['suspended'], to: 'valid', actor: 'Sys / Academy Admin (reason)', audit: 'certificate.reinstated' },
+    { event: 'revoke', from: ['valid', 'suspended'], to: 'revoked', actor: 'Sys (processed full refund, lost chargeback) / maker-checker', audit: 'certificate.revoked' },
+  ],
+});
+
+// §11.4 Academy payment order.
+export const COURSE_PAYMENT_ORDER_LIFECYCLE = defineLifecycle({
+  entity: 'course_payment_order',
+  table: 'course_payment_orders',
+  column: 'status',
+  states: ['created', 'attempted', 'paid', 'failed', 'expired', 'mismatch_review'] as const,
+  transitions: [
+    { event: 'attempt', from: ['created'], to: 'attempted', actor: 'Sys (first gateway fact)', audit: 'payorder.attempted' },
+    { event: 'pay', from: ['created', 'attempted'], to: 'paid', actor: 'Sys (signature + fetch, or webhook + fetch)', audit: 'payorder.paid' },
+    { event: 'fail', from: ['attempted'], to: 'failed', actor: 'Sys (payment.failed confirmed by fetch)', audit: 'payorder.failed' },
+    { event: 'expire', from: ['created', 'attempted', 'failed'], to: 'expired', actor: 'Sys (job after 24 h)', audit: 'payorder.expired' },
+    { event: 'mismatch', from: ['created', 'attempted', 'failed'], to: 'mismatch_review', actor: 'Sys (amount, currency, order or purpose mismatch)', audit: 'payorder.mismatch' },
+    { event: 'resolve_mismatch', from: ['mismatch_review'], to: 'paid', actor: 'Finance maker + checker', audit: 'payorder.mismatch_resolved' },
+  ],
+});
+
+// §11.17 Academy refund.
+export const COURSE_PAYMENT_REFUND_LIFECYCLE = defineLifecycle({
+  entity: 'course_payment_refund',
+  table: 'course_payment_refunds',
+  column: 'status',
+  states: ['requested', 'approved', 'rejected', 'processing', 'processed', 'failed', 'cancelled'] as const,
+  transitions: [
+    { event: 'approve', from: ['requested'], to: 'approved', actor: 'Checker (≠ requester)', audit: 'refund.approved' },
+    { event: 'reject', from: ['requested'], to: 'rejected', actor: 'Checker', audit: 'refund.rejected' },
+    { event: 'dispatch', from: ['approved', 'failed'], to: 'processing', actor: 'Sys / Finance retry (refund id = idempotency key)', audit: 'refund.processing' },
+    { event: 'process', from: ['processing'], to: 'processed', actor: 'Sys (refund.processed confirmed by fetch)', audit: 'refund.processed' },
+    { event: 'fail', from: ['processing'], to: 'failed', actor: 'Sys (refund.failed confirmed by fetch)', audit: 'refund.failed' },
+    { event: 'cancel', from: ['approved', 'failed'], to: 'cancelled', actor: 'Finance maker + checker', audit: 'refund.cancelled' },
+  ],
+});
+
 export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE,
   COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE, LOT_LIFECYCLE, OFFER_LIFECYCLE, DEAL_LIFECYCLE, DEAL_QUALITY_LIFECYCLE,
-  COMMISSION_OBLIGATION_LIFECYCLE, COMMISSION_INVOICE_LIFECYCLE, COMMISSION_PAYMENT_LIFECYCLE, COMMISSION_CREDIT_REFUND_LIFECYCLE, DISPUTE_LIFECYCLE];
+  COMMISSION_OBLIGATION_LIFECYCLE, COMMISSION_INVOICE_LIFECYCLE, COMMISSION_PAYMENT_LIFECYCLE, COMMISSION_CREDIT_REFUND_LIFECYCLE, DISPUTE_LIFECYCLE, ACADEMY_ENROLLMENT_LIFECYCLE, ACADEMY_CERTIFICATE_LIFECYCLE,
+  COURSE_PAYMENT_ORDER_LIFECYCLE, COURSE_PAYMENT_REFUND_LIFECYCLE];
 
 /** Status pairs (from → to, from ≠ to) a lifecycle allows; used to keep DB guard triggers aligned with the definitions. */
 export function statusChanges(lc: { transitions: readonly { from: readonly string[]; to: string }[] }): Set<string> {

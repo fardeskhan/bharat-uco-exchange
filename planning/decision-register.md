@@ -129,3 +129,14 @@ Recorded on 1 December 2026 under the master implementation authorisation. Each 
 | DEC-M6-2 | A collection dispute resolution with outcome `rejected`, `upheld` or `insufficient_evidence` re-issues the record unchanged as a `dispute_resolution` correction, so the decided record is confirmed without a new generator confirmation (§10.4) | §10.4, §11.10 | Pending formal approval |
 | DEC-M6-3 | Quality, collection and settlement disputes are raised from the DealPass, the collection and the settlement (existing endpoints); `POST /disputes` covers quantity, non-delivery, other and commission disputes | §13.10 | Pending formal approval |
 | DEC-M6-4 | Voiding a deal whose commission is already invoiced is refused (`OBLIGATION_INVOICED`): Finance cancels the invoice or reverses the obligation first. Cross-lot inventory corrections (§10.5) are not implemented; a short lot becomes a collection loss after the aggregator treatment notice | §10.5, §11.13 | Pending formal approval; cross-lot is open scope |
+
+## 9. Release B Academy readings (pending formal COSMY Group approval)
+
+| ID | Decision | Spec reference | Status |
+|---|---|---|---|
+| DEC-RB-1 | Checkout is refused unless the current course terms and refund policy carry a counsel approval reference. Only local and test environments may bypass it (`ACADEMY_ALLOW_UNAPPROVED_TERMS`, refused on staging) | §8.4 "Versioned, legally reviewed terms", G3-L1 | **Pending formal COSMY Group approval** |
+| DEC-RB-2 | Verified webhooks are stored and applied inline in the request (idempotent; the event row is the deduplication key) rather than through a queue; the reconciliation job covers missed events | §7 control 3 ("enqueue job") | Pending formal approval |
+| DEC-RB-3 | Text lessons are stored as plain text (tags stripped on the server) and rendered as text; rich formatting is not supported in the pilot | §8.1 "sanitized rich text" | Pending formal approval |
+| DEC-RB-4 | The certificate PDF prints the verification URL; the QR image is deferred (the verification page remains the authority) | §8.2 | Pending formal approval |
+
+Blockers before paid enrolment: B21 Razorpay merchant activation and a dedicated Academy account (CORP-04), counsel-approved terms and refund policy (G3-L1), the GST treatment of training fees (B11, CA), the consumer-protection disclosures (counsel), and gate G3.
