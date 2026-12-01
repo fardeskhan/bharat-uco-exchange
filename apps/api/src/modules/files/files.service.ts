@@ -100,6 +100,21 @@ export class FilesService implements OnModuleInit {
     return { url, expires_in: GET_TTL_S };
   }
 
+  /**
+   * Finance uploads the evidence of a received commission payment (bank statement extract, remittance advice) before recording it
+   * (§9.9: "Finance records the payment with its evidence"). Stored in the evidence bucket under the payer org.
+   */
+  async financeEvidenceUploadUrl(payerOrgId: string, staffUserId: string, input: { mime: string; size_bytes: number }, req: AppRequest) {
+    if (!(await this.prisma.organization.count({ where: { id: payerOrgId } }))) throw Errors.notFound();
+    return this.issueUpload(payerOrgId, staffUserId, 'evidence', 'payment_evidence', input.mime, input.size_bytes, req);
+  }
+
+  async financeEvidenceComplete(fileId: string, staffUserId: string, req: AppRequest) {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, uploadedBy: staffUserId, purpose: 'payment_evidence' } });
+    if (!f) throw Errors.notFound();
+    return this.verify(f, req);
+  }
+
   /** Release B: Academy Admin uploads course content (lesson PDFs, video files) into the private academy bucket (§8.1, B23). */
   async academyUploadUrl(staffUserId: string, input: { mime: string; size_bytes: number }, req: AppRequest) {
     return this.issueUpload(null, staffUserId, 'academy', 'academy_content', input.mime, input.size_bytes, req);

@@ -20,7 +20,7 @@ interface Line { id: string; obligation_id: string; deal_code: string | null; si
 interface Invoice { id: string; org_id: string; status: string; number: string | null; invoice_date: string | null; due_date: string | null; overdue: boolean;
   total_paise: string; outstanding_paise: string; external_ref: string | null; lines: Line[] }
 interface Payment { id: string; payer_org_id: string; amount_paise: string; received_on: string; method: string; bank_reference: string; status: string;
-  unallocated_paise: string; recorded_by: string }
+  unallocated_paise: string; recorded_by: string; evidence_file_id?: string | null }
 interface Refund { id: string; obligation_id: string; amount_paise: string; status: string; bank_reference: string | null; paid_on: string | null }
 interface Recon { ok: boolean; obligations: number; r1_failures: unknown[]; r2_failures: unknown[]; r3_failures: unknown[]; r5_failures: unknown[];
   r4: { difference: string }; unapplied_receipts_paise?: string; corrections_required?: number }
@@ -62,9 +62,21 @@ export function FinanceConsole({ userId }: { userId: string }) {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
+    const payer = String(f.get('payer'));
+    const evidence = f.get('evidence');
     void act(async () => {
-      await post('/admin/commission/payments', { payer_org_id: String(f.get('payer')), amount_paise: parseRupees(String(f.get('amount'))),
-        received_on: String(f.get('received_on')), method: String(f.get('method')), bank_reference: String(f.get('bank_reference')).trim() });
+      // Evidence (bank statement extract or remittance advice) is uploaded first and verified by the server (§9.9).
+      let evidenceFileId: string | undefined;
+      if (evidence instanceof File && evidence.size > 0) {
+        const u = await post('/admin/commission/payment-evidence/upload-url', { payer_org_id: payer, mime: evidence.type, size_bytes: evidence.size }) as { file_id: string; upload_url: string };
+        const put = await fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': evidence.type }, body: evidence });
+        if (!put.ok) throw new Error('The evidence upload failed. Try again.');
+        await post(`/admin/commission/payment-evidence/${u.file_id}/complete`);
+        evidenceFileId = u.file_id;
+      }
+      await post('/admin/commission/payments', { payer_org_id: payer, amount_paise: parseRupees(String(f.get('amount'))),
+        received_on: String(f.get('received_on')), method: String(f.get('method')), bank_reference: String(f.get('bank_reference')).trim(),
+        ...(evidenceFileId ? { evidence_file_id: evidenceFileId } : {}) });
       form.reset();
     }, 'Payment recorded. Another Finance user must verify it against the bank statement before it can be applied.');
   }
@@ -224,6 +236,8 @@ export function FinanceConsole({ userId }: { userId: string }) {
               <input className="input" name="received_on" type="date" required defaultValue={today()} aria-label="Received on" />
               <select className="input" name="method" aria-label="Method">{['neft', 'rtgs', 'imps', 'upi', 'cheque', 'other_bank_transfer'].map((m) => <option key={m} value={m}>{m.toUpperCase().replace(/_/g, ' ')}</option>)}</select>
               <input className="input" name="bank_reference" required minLength={3} maxLength={64} placeholder="Bank reference (UTR)" aria-label="Bank reference" />
+              <label className="text-xs muted sm:col-span-2">Evidence (bank statement extract or remittance advice: PDF, JPEG, PNG or WebP)
+                <input className="input" name="evidence" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-label="Payment evidence" /></label>
               <button className="btn" disabled={busy}>Record payment</button>
             </div>
           </form>
@@ -238,6 +252,10 @@ export function FinanceConsole({ userId }: { userId: string }) {
                   <td>{formatRupees(p.amount_paise)}</td><td>{formatRupees(p.unallocated_paise)}</td>
                   <td><span className="badge">{label(PAYMENT_STATUS, p.status)}</span></td>
                   <td className="space-x-1 whitespace-nowrap">
+                    {p.evidence_file_id && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(async () => {
+                      const r = await post(`/admin/files/${p.evidence_file_id}/view`, { reason_code: 'audit', note: 'payment verification' }) as { url: string };
+                      window.open(r.url, '_blank', 'noopener');
+                    }, 'Evidence opened (the view is logged).')}>Evidence</button>}
                     {p.status === 'recorded' && (p.recorded_by === userId ? <span className="text-xs muted">another user verifies</span> : <>
                       <button className="btn btn-sm" disabled={busy} onClick={() => act(() => post(`/admin/commission/payments/${p.id}/verify`), 'Verified against the bank statement.')}>Verify</button>
                       <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => { const reason = ask('Why is it rejected?'); if (reason) void act(() => post(`/admin/commission/payments/${p.id}/reject`, { reason }), 'Rejected.'); }}>Reject</button>

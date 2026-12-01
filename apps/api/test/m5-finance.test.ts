@@ -125,6 +125,24 @@ describe('M5 invoices (§9.10, §11.16)', () => {
   });
 });
 
+describe('M5 payment evidence upload (§9.9)', () => {
+  it('Finance uploads the evidence (verified by magic bytes), records the payment with it; other roles cannot upload; the file view is logged', async () => {
+    const body = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('synthetic remittance advice\n%%EOF\n')]);
+    const u = await post(t.finance, '/admin/commission/payment-evidence/upload-url', { payer_org_id: t.buyer.id, mime: 'application/pdf', size_bytes: body.length });
+    expect(u.status, JSON.stringify(u.body)).toBe(201);
+    expect((await fetch(u.body.upload_url, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: new Uint8Array(body) })).ok).toBe(true);
+    expect((await post(t.finance, `/admin/commission/payment-evidence/${u.body.file_id}/complete`)).body.upload_status).toBe('verified');
+    const p = await post(t.finance, '/admin/commission/payments', { payer_org_id: t.buyer.id, amount_paise: '1000', received_on: '2026-11-30', method: 'neft',
+      bank_reference: `SYN-EVID-${Date.now()}`, evidence_file_id: u.body.file_id });
+    expect([p.status, p.body.evidence_file_id]).toEqual([201, u.body.file_id]);
+    expect((await post(t.compliance, '/admin/commission/payment-evidence/upload-url', { payer_org_id: t.buyer.id, mime: 'application/pdf', size_bytes: 10 })).status).toBe(403);
+    const view = await post(finance2, `/admin/files/${u.body.file_id}/view`, { reason_code: 'audit', note: 'payment verification' });
+    expect(view.status).toBe(200);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'document.viewed', resourceId: u.body.file_id } })).toBe(1);
+    expect((await post(finance2, `/admin/commission/payments/${p.body.id}/reject`, { reason: 'Synthetic test payment' })).status).toBe(200);
+  });
+});
+
 describe('M5 payments and allocations (§9.9, §9.10 step 3)', () => {
   it('a different user verifies; partial then full allocation with the GST split; R1–R4 hold; receipt PDF', async () => {
     const { buyer } = await accrued();
