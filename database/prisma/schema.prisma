@@ -1231,6 +1231,8 @@ model CommissionObligation {
   deal    DealPass                @relation(fields: [dealId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   obligor Organization            @relation("obligation_obligor", fields: [obligorOrgId], references: [id])
   entries CommissionLedgerEntry[]
+  lines   CommissionInvoiceLine[]
+  refunds CommissionCreditRefund[]
 
   @@unique([dealId, side])
   @@index([obligorOrgId, status])
@@ -1263,10 +1265,218 @@ model CommissionLedgerEntry {
   determination DealQuantityDetermination? @relation(fields: [determinationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reverses      CommissionLedgerEntry?     @relation("ledger_reversal", fields: [reversesEntryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reversedBy    CommissionLedgerEntry?     @relation("ledger_reversal")
+  coverage      CommissionEntryCoverage[]
 
   @@index([obligationId, at])
   @@index([dealId])
   @@map("commission_ledger")
+}
+
+// ───── M5 commission finance (§9.8–9.12, §11.16, §11.20). Guards and append-only rules live in the migration. ─────
+
+model CommissionInvoiceCounter {
+  fy     String @id
+  lastNo Int    @map("last_no")
+
+  @@map("commission_invoice_counters")
+}
+
+model CommissionInvoice {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  issuingEntity       Json?     @map("issuing_entity")
+  fy                  String?
+  invoiceNo           Int?      @map("invoice_no")
+  invoiceDate         DateTime? @map("invoice_date") @db.Date
+  dueDate             DateTime? @map("due_date") @db.Date
+  subtotalPaise       BigInt    @default(0) @map("subtotal_paise")
+  gstPaise            BigInt    @default(0) @map("gst_paise")
+  totalPaise          BigInt    @default(0) @map("total_paise")
+  currency            String    @default("INR")
+  status              String    @default("draft")
+  supplyType          String?   @map("supply_type")
+  externalRef         String?   @map("external_ref")
+  pdfFileId           String?   @map("pdf_file_id") @db.Uuid
+  replacesInvoiceId   String?   @map("replaces_invoice_id") @db.Uuid
+  cancellationRef     String?   @map("cancellation_ref")
+  cancelAdminActionId String?   @map("cancel_admin_action_id") @db.Uuid
+  createdBy           String    @map("created_by") @db.Uuid
+  issuedBy            String?   @map("issued_by") @db.Uuid
+  issuedAt            DateTime? @map("issued_at") @db.Timestamptz(6)
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  lines CommissionInvoiceLine[]
+
+  @@unique([fy, invoiceNo], map: "commission_invoices_number_uq")
+  @@index([orgId, status], map: "commission_invoices_org_idx")
+  @@map("commission_invoices")
+}
+
+model CommissionInvoiceLine {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  invoiceId    String    @map("invoice_id") @db.Uuid
+  obligationId String    @map("obligation_id") @db.Uuid
+  kind         String
+  amountPaise  BigInt    @map("amount_paise")
+  gstPaise     BigInt    @map("gst_paise")
+  taxTreatment Json      @map("tax_treatment")
+  status       String    @default("active")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  releasedAt   DateTime? @map("released_at") @db.Timestamptz(6)
+
+  invoice     CommissionInvoice              @relation(fields: [invoiceId], references: [id])
+  obligation  CommissionObligation           @relation(fields: [obligationId], references: [id])
+  creditNotes CommissionCreditNote[]
+  writeoffs   CommissionLineWriteoff[]
+  allocations CommissionPaymentAllocation[]
+  refunds     CommissionCreditRefund[]
+
+  @@index([invoiceId], map: "commission_invoice_lines_invoice_idx")
+  @@map("commission_invoice_lines")
+}
+
+model CommissionCreditNote {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  invoiceId     String   @map("invoice_id") @db.Uuid
+  lineId        String   @map("line_id") @db.Uuid
+  amountPaise   BigInt   @map("amount_paise")
+  gstPaise      BigInt   @map("gst_paise")
+  taxTreatment  Json     @map("tax_treatment")
+  externalRef   String   @map("external_ref")
+  reason        String
+  adminActionId String?  @map("admin_action_id") @db.Uuid
+  issuedBy      String   @map("issued_by") @db.Uuid
+  issuedAt      DateTime @default(now()) @map("issued_at") @db.Timestamptz(6)
+
+  line CommissionInvoiceLine @relation(fields: [lineId], references: [id])
+
+  @@index([lineId], map: "commission_credit_notes_line_idx")
+  @@map("commission_credit_notes")
+}
+
+model CommissionLineWriteoff {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  lineId              String   @map("line_id") @db.Uuid
+  kind                String
+  reversesWriteoffId  String?  @unique @map("reverses_writeoff_id") @db.Uuid
+  amountPaise         BigInt   @map("amount_paise")
+  gstPaise            BigInt   @map("gst_paise")
+  accountingTreatment String   @map("accounting_treatment")
+  gstTreatment        String   @map("gst_treatment")
+  adminActionId       String   @map("admin_action_id") @db.Uuid
+  directorId          String?  @map("director_id") @db.Uuid
+  at                  DateTime @default(now()) @db.Timestamptz(6)
+
+  line CommissionInvoiceLine @relation(fields: [lineId], references: [id])
+
+  @@index([lineId], map: "commission_line_writeoffs_line_idx")
+  @@map("commission_line_writeoffs")
+}
+
+model CommissionPayment {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  payerOrgId           String    @map("payer_org_id") @db.Uuid
+  amountPaise          BigInt    @map("amount_paise")
+  currency             String    @default("INR")
+  receivedOn           DateTime  @map("received_on") @db.Date
+  method               String
+  bankReference        String    @map("bank_reference")
+  evidenceFileId       String?   @map("evidence_file_id") @db.Uuid
+  note                 String?
+  recordedBy           String    @map("recorded_by") @db.Uuid
+  verifiedBy           String?   @map("verified_by") @db.Uuid
+  verifiedAt           DateTime? @map("verified_at") @db.Timestamptz(6)
+  rejectedReason       String?   @map("rejected_reason")
+  status               String    @default("recorded")
+  unallocatedPaise     BigInt    @default(0) @map("unallocated_paise")
+  reversedAt           DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reverseAdminActionId String?   @map("reverse_admin_action_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  allocations CommissionPaymentAllocation[]
+
+  @@unique([payerOrgId, bankReference, receivedOn], map: "commission_payments_dedupe")
+  @@index([status, createdAt], map: "commission_payments_status_idx")
+  @@index([payerOrgId, receivedOn], map: "commission_payments_payer_idx")
+  @@map("commission_payments")
+}
+
+model CommissionPaymentAllocation {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  paymentId            String   @map("payment_id") @db.Uuid
+  invoiceId            String   @map("invoice_id") @db.Uuid
+  lineId               String   @map("line_id") @db.Uuid
+  kind                 String
+  amountPaise          BigInt   @map("amount_paise")
+  reversesAllocationId String?  @unique @map("reverses_allocation_id") @db.Uuid
+  adminActionId        String?  @map("admin_action_id") @db.Uuid
+  createdBy            String   @map("created_by") @db.Uuid
+  at                   DateTime @default(now()) @db.Timestamptz(6)
+
+  payment CommissionPayment     @relation(fields: [paymentId], references: [id])
+  line    CommissionInvoiceLine @relation(fields: [lineId], references: [id])
+
+  @@index([paymentId], map: "commission_payment_allocations_payment_idx")
+  @@index([lineId], map: "commission_payment_allocations_line_idx")
+  @@map("commission_payment_allocations")
+}
+
+model CommissionCreditRefund {
+  id                       String    @id @default(uuid(7)) @db.Uuid
+  obligationId             String    @map("obligation_id") @db.Uuid
+  lineId                   String    @map("line_id") @db.Uuid
+  payerOrgId               String    @map("payer_org_id") @db.Uuid
+  amountPaise              BigInt    @map("amount_paise")
+  payeeBankVerificationRef String    @map("payee_bank_verification_ref")
+  status                   String    @default("requested")
+  adminActionId            String?   @map("admin_action_id") @db.Uuid
+  bankReference            String?   @map("bank_reference")
+  paidOn                   DateTime? @map("paid_on") @db.Date
+  failedAt                 DateTime? @map("failed_at") @db.Timestamptz(6)
+  failureReason            String?   @map("failure_reason")
+  requestedBy              String    @map("requested_by") @db.Uuid
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  obligation CommissionObligation  @relation(fields: [obligationId], references: [id])
+  line       CommissionInvoiceLine @relation(fields: [lineId], references: [id])
+
+  @@index([obligationId, status], map: "commission_credit_refunds_obligation_idx")
+  @@map("commission_credit_refunds")
+}
+
+model CommissionEntryCoverage {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  entryId               String   @map("entry_id") @db.Uuid
+  lineId                String?  @map("line_id") @db.Uuid
+  creditNoteId          String?  @map("credit_note_id") @db.Uuid
+  writeoffId            String?  @map("writeoff_id") @db.Uuid
+  creditRefundId        String?  @map("credit_refund_id") @db.Uuid
+  invoiceCancellationId String?  @map("invoice_cancellation_id") @db.Uuid
+  at                    DateTime @default(now()) @db.Timestamptz(6)
+
+  entry   CommissionLedgerEntry       @relation(fields: [entryId], references: [id])
+  release CommissionCoverageRelease?
+
+  @@index([entryId], map: "commission_entry_coverage_entry_idx")
+  @@index([lineId], map: "commission_entry_coverage_line_idx")
+  @@map("commission_entry_coverage")
+}
+
+model CommissionCoverageRelease {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  coverageId    String   @unique @map("coverage_id") @db.Uuid
+  reason        String
+  invoiceId     String   @map("invoice_id") @db.Uuid
+  adminActionId String?  @map("admin_action_id") @db.Uuid
+  at            DateTime @default(now()) @db.Timestamptz(6)
+
+  coverage CommissionEntryCoverage @relation(fields: [coverageId], references: [id])
+
+  @@map("commission_coverage_releases")
 }
 
 // Registry of append-only (🔒) tables, maintained by ucoex_make_append_only() in migrations. Read-only for the app.

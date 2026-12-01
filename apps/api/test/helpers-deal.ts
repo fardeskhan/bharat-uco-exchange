@@ -39,7 +39,8 @@ export async function activeRule(ctx: TestCtx, t: { finance: StaffSession; sa: S
   return p.body.target_id as string;
 }
 
-export async function tradeWorld(ctx: TestCtx, prefix: string): Promise<TradeWorld> {
+/** `ruleTerms` adds terms to the three org rules (M5 tests set a synthetic GST rate and SAC; the real ones await the CA). */
+export async function tradeWorld(ctx: TestCtx, prefix: string, ruleTerms: Record<string, unknown> = {}): Promise<TradeWorld> {
   const w = await collectionWorld(ctx, prefix);
   const finance = await newStaff(ctx, ['finance'], `${prefix}fin`);
   const sa = await newStaff(ctx, ['super_admin'], `${prefix}sa`);
@@ -53,9 +54,9 @@ export async function tradeWorld(ctx: TestCtx, prefix: string): Promise<TradeWor
     .send({ name: 'Synthetic Depot M4', address: '9 Synthetic Industrial Area', pincode: '431001', capacity_kg: '50000', ownership: 'own' });
   if (s.status !== 201) throw new Error(`storage ${s.status} ${JSON.stringify(s.body)}`);
   const t: TradeWorld = { ...w, finance, sa, buyerOwner, buyerStaff, buyer, outsiderOwner, outsider, storageId: s.body.id };
-  await activeRule(ctx, t, 'buyer', buyer.id);
-  await activeRule(ctx, t, 'seller', w.agg.id);
-  await activeRule(ctx, t, 'buyer', outsider.id);
+  await activeRule(ctx, t, 'buyer', buyer.id, ruleTerms);
+  await activeRule(ctx, t, 'seller', w.agg.id, ruleTerms);
+  await activeRule(ctx, t, 'buyer', outsider.id, ruleTerms);
   await new Promise((r) => setTimeout(r, 1200)); // the rules take effect one second after proposal
   return t;
 }

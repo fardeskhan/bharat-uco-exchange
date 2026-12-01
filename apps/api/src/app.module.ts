@@ -58,6 +58,10 @@ import { HealthController } from './platform/health.controller';
 import { SmsService } from './platform/sms.service';
 import { CaptchaService } from './platform/captcha.service';
 import { OtpService } from './modules/identity/otp.service';
+import { AdminFinanceController, CommissionFinanceController } from './modules/commission/finance.controller';
+import { FinanceService } from './modules/commission/finance.service';
+import { FinanceActions } from './modules/commission/finance-actions';
+import { ReconciliationService } from './modules/commission/reconciliation.service';
 import { PrismaService } from './platform/prisma.service';
 import { RateLimitService } from './platform/rate-limit.service';
 import { TokenService } from './platform/token.service';
@@ -75,6 +79,7 @@ export class AppModule {
         CollectionsController, CollectionExportsController, AdminCollectionsController, CollectionSettlementsController, SettlementsController,
         StorageController, LotsController, AdminInventoryController, OffersController, MarketplaceController,
         DealsController, DealSettlementsController, CommissionController, AdminCommissionController, HealthController,
+        AdminFinanceController, CommissionFinanceController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
@@ -114,6 +119,9 @@ export class AppModule {
         CommissionRulesService,
         CommissionService,
         CommissionActions,
+        FinanceService,
+        FinanceActions,
+        ReconciliationService,
         DeterminationService,
         VersionHashService,
         RelatedPartyService,

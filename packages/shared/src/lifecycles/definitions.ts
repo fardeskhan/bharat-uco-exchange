@@ -190,8 +190,9 @@ export const DEAL_QUALITY_LIFECYCLE = defineLifecycle({
   ],
 });
 
-// §11.15 Commission obligation (commission_obligations.status). All nine states (the DB CHECK lists them), but only the
-// transitions M4 performs (AD-1): invoicing, payment, waiver, write-off and post-accrual reversal are M5/M6.
+// §11.15 Commission obligation (commission_obligations.status). M4 performs accrue / repost / reverse_unaccrued; M5 adds the
+// invoicing, payment, waiver, write-off and reversal transitions. The status-changing pairs equal the whitelist in
+// commission_obligation_transition() (migration 20261202100000_m5_commission_finance), the only writer besides the posting function.
 export const COMMISSION_OBLIGATION_LIFECYCLE = defineLifecycle({
   entity: 'commission_obligation',
   table: 'commission_obligations',
@@ -201,12 +202,69 @@ export const COMMISSION_OBLIGATION_LIFECYCLE = defineLifecycle({
     { event: 'accrue', from: ['pending'], to: 'accrued', actor: 'Sys (determination posted; commission_post_entry)', audit: 'commission.accrued' },
     { event: 'repost', from: ['accrued'], to: 'accrued', actor: 'Sys (superseding determination: reversal + accrual)', audit: 'commission.adjusted' },
     { event: 'reverse_unaccrued', from: ['pending'], to: 'reversed', actor: 'Sys (deal cancelled, rejected or voided before accrual)', audit: 'commission.reversed' },
+    { event: 'add_to_draft', from: ['accrued'], to: 'invoiced', actor: 'Finance (draft invoice line)', audit: 'invoice.line_added' },
+    { event: 'release_draft', from: ['invoiced'], to: 'accrued', actor: 'Finance (line removed or draft discarded)', audit: 'invoice.line_removed' },
+    { event: 'issue', from: ['invoiced'], to: 'due', actor: 'Finance (invoice issued; B26 entity configured)', audit: 'invoice.issued' },
+    { event: 'cancel_invoice', from: ['due'], to: 'accrued', actor: 'Invoice cancellation (Finance maker, checker)', audit: 'invoice.cancelled' },
+    { event: 'part_pay', from: ['due', 'paid'], to: 'partially_paid', actor: 'Sys (allocation, or a reversal of one)', audit: 'commission.reopened' },
+    { event: 'pay', from: ['due', 'partially_paid'], to: 'paid', actor: 'Sys (balance reaches zero)', audit: 'commission.paid' },
+    { event: 'reopen', from: ['partially_paid', 'paid'], to: 'due', actor: 'Sys (allocation or payment reversed)', audit: 'commission.reopened' },
+    { event: 'write_off', from: ['due', 'partially_paid'], to: 'written_off', actor: 'Write-off (Finance maker, checker; Director above B9)', audit: 'commission.written_off' },
+    { event: 'reverse_write_off', from: ['written_off'], to: 'due', actor: 'Write-off reversal (maker-checker)', audit: 'commission.write_off_reversed' },
+    { event: 'reverse_write_off_part_paid', from: ['written_off'], to: 'partially_paid', actor: 'Write-off reversal (maker-checker)', audit: 'commission.write_off_reversed' },
+    { event: 'waive', from: ['pending', 'accrued', 'invoiced', 'due', 'partially_paid'], to: 'waived', actor: 'Waiver (Finance maker, checker; Director above B9)', audit: 'commission.waived' },
+    { event: 'reverse', from: ['accrued', 'invoiced', 'due', 'partially_paid', 'paid'], to: 'reversed', actor: 'Reversal (maker-checker; credit note if invoiced)', audit: 'commission.reversed' },
+  ],
+});
+
+// §11.16 Commission invoice (commission_invoices.status). Issued invoices are never edited or deleted (guard trigger): the
+// paid states follow the lines' IB and allocations; corrections are credit notes and supplementary lines.
+export const COMMISSION_INVOICE_LIFECYCLE = defineLifecycle({
+  entity: 'commission_invoice',
+  table: 'commission_invoices',
+  column: 'status',
+  states: ['draft', 'discarded', 'issued', 'partially_paid', 'paid', 'cancelled'] as const,
+  transitions: [
+    { event: 'discard', from: ['draft'], to: 'discarded', actor: 'Finance', audit: 'invoice.discarded' },
+    { event: 'issue', from: ['draft'], to: 'issued', actor: 'Finance (gapless number; B26 entity configured)', audit: 'invoice.issued' },
+    { event: 'part_pay', from: ['issued', 'paid'], to: 'partially_paid', actor: 'Sys (allocation, or a reversal of one)', audit: 'invoice.partially_paid' },
+    { event: 'pay', from: ['issued', 'partially_paid'], to: 'paid', actor: 'Sys (every line IB ≤ 0)', audit: 'invoice.paid' },
+    { event: 'reopen', from: ['partially_paid', 'paid'], to: 'issued', actor: 'Sys (allocations reversed)', audit: 'invoice.issued' },
+    { event: 'cancel', from: ['issued'], to: 'cancelled', actor: 'Finance maker, checker (no activity on the invoice)', audit: 'invoice.cancelled' },
+  ],
+});
+
+// §9.10 step 3 Commission payment receipt (commission_payments.status): the verifier is never the recorder (DB CHECK).
+export const COMMISSION_PAYMENT_LIFECYCLE = defineLifecycle({
+  entity: 'commission_payment',
+  table: 'commission_payments',
+  column: 'status',
+  states: ['recorded', 'verified', 'rejected', 'reversed'] as const,
+  transitions: [
+    { event: 'verify', from: ['recorded'], to: 'verified', actor: 'Finance, not the recorder', audit: 'payment.verified' },
+    { event: 'reject', from: ['recorded'], to: 'rejected', actor: 'Finance, not the recorder', audit: 'payment.rejected' },
+    { event: 'reverse', from: ['verified'], to: 'reversed', actor: 'Finance maker, checker (bounce or error; every allocation reversed)', audit: 'payment.reversed' },
+  ],
+});
+
+// §11.20 Credit refund (commission_credit_refunds.status). Approval does not move money; only "paid" posts the ledger entry.
+export const COMMISSION_CREDIT_REFUND_LIFECYCLE = defineLifecycle({
+  entity: 'commission_credit_refund',
+  table: 'commission_credit_refunds',
+  column: 'status',
+  states: ['requested', 'approved', 'rejected', 'paid', 'failed', 'cancelled'] as const,
+  transitions: [
+    { event: 'approve', from: ['requested'], to: 'approved', actor: 'Checker (maker excluded)', audit: 'credit_refund.approved' },
+    { event: 'reject', from: ['requested'], to: 'rejected', actor: 'Checker', audit: 'credit_refund.rejected' },
+    { event: 'mark_paid', from: ['approved'], to: 'paid', actor: 'Finance (bank reference)', audit: 'credit_refund.paid' },
+    { event: 'cancel', from: ['approved'], to: 'cancelled', actor: 'Finance maker, checker', audit: 'credit_refund.cancelled' },
+    { event: 'fail', from: ['paid'], to: 'failed', actor: 'Finance (returned by the bank; ledger entry reversed)', audit: 'credit_refund.failed' },
   ],
 });
 
 export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE,
   COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE, LOT_LIFECYCLE, OFFER_LIFECYCLE, DEAL_LIFECYCLE, DEAL_QUALITY_LIFECYCLE,
-  COMMISSION_OBLIGATION_LIFECYCLE];
+  COMMISSION_OBLIGATION_LIFECYCLE, COMMISSION_INVOICE_LIFECYCLE, COMMISSION_PAYMENT_LIFECYCLE, COMMISSION_CREDIT_REFUND_LIFECYCLE];
 
 /** Status pairs (from → to, from ≠ to) a lifecycle allows; used to keep DB guard triggers aligned with the definitions. */
 export function statusChanges(lc: { transitions: readonly { from: readonly string[]; to: string }[] }): Set<string> {

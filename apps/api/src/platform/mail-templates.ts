@@ -34,6 +34,15 @@ function ist(iso: string | undefined): string {
   return `${d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST`;
 }
 
+/** Paise (string) → "₹1,234.50". */
+function rupees(paise: string): string {
+  const p = BigInt(paise);
+  const neg = p < 0n;
+  const a = neg ? -p : p;
+  const r = (a / 100n).toLocaleString('en-IN');
+  return `${neg ? '-' : ''}₹${r}.${String(a % 100n).padStart(2, '0')}`;
+}
+
 function need(data: Record<string, string>, key: string, template: string): string {
   const v = data[key];
   if (typeof v !== 'string' || v.length === 0) throw new Error(`mail template ${template}: missing data.${key}`);
@@ -171,6 +180,19 @@ const TEMPLATES: Record<string, Renderer> = {
     paragraphs: [`DealPass ${need(d, 'deal_code', t)} was dispatched ${d['day'] ?? ''} days ago and no receipt has been recorded yet.`,
       'Record the received quantity, or raise an issue if the delivery did not arrive.'],
     action: { label: 'Open orders', url: `${base}/deals?view=orders` },
+  }),
+  commission_invoice_issued: (d, base, t) => ({
+    subject: `Commission invoice ${need(d, 'invoice_no', t)}`,
+    heading: 'A commission invoice has been issued',
+    paragraphs: [`COSMY Group has issued commission invoice ${need(d, 'invoice_no', t)} for ${rupees(need(d, 'total', t))}, due on ${d['due_date'] || 'the date shown'}.`,
+      'The tax invoice is issued by COSMY Group\'s invoicing entity. Pay by bank transfer and quote the invoice number; payments are recorded and verified by COSMY Group Finance.'],
+    action: { label: 'View commission and billing', url: `${base}/billing` },
+  }),
+  commission_payment_verified: (d, base, t) => ({
+    subject: 'Commission payment received',
+    heading: 'Your commission payment has been verified',
+    paragraphs: [`COSMY Group Finance verified your payment of ${rupees(need(d, 'amount', t))} received on ${d['received_on'] || ''}. It will be applied to your open invoices.`],
+    action: { label: 'View commission and billing', url: `${base}/billing` },
   }),
   admin_action_assigned: (_d, base) => ({
     subject: 'An approval is waiting for your decision',

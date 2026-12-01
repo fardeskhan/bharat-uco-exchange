@@ -13,6 +13,7 @@ export const JOB_QUEUES = [
   'deal-reservation-alert', // daily: accepted and not dispatched after P-09 days → flag only; never releases
   'claim-window-close', // hourly: completion check of quantity_final deals (§9.7); deadlines never accrue anything
   'send-notification-email', // every minute: retries due e-mails and recovers stale claims (§16.9); first attempt is on the event
+  'commission-reconciliation', // nightly: R1–R5 (§9.8 (d), §9.12); any difference raises a high flag, nothing is auto-corrected
 ] as const;
 
 export type JobQueue = (typeof JOB_QUEUES)[number];
@@ -28,6 +29,7 @@ export const JOB_SCHEDULES: Record<JobQueue, string> = {
   'deal-version-expiry': '25 * * * *', // hourly
   'deal-non-response': '10 2 * * *', // 02:10 IST
   'send-notification-email': '* * * * *', // every minute
+  'commission-reconciliation': '15 3 * * *', // 03:15 IST, in the nightly integrity window
   'deal-reservation-alert': '20 2 * * *', // 02:20 IST
   'claim-window-close': '35 * * * *', // hourly
 };

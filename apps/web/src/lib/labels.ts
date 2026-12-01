@@ -10,6 +10,20 @@ export const SETTLEMENT_STATUS: Record<string, string> = { not_reported: 'Not re
 export const COMMISSION_STATUS: Record<string, string> = { pending: 'Pending (nothing accrued yet)', accrued: 'Accrued', reversed: 'Reversed (none due)',
   invoiced: 'Invoiced', due: 'Due', partially_paid: 'Partially paid', paid: 'Paid', waived: 'Waived', written_off: 'Written off' };
 
+export const INVOICE_STATUS: Record<string, string> = { draft: 'Draft', discarded: 'Discarded', issued: 'Issued', partially_paid: 'Partially paid',
+  paid: 'Paid', cancelled: 'Cancelled' };
+
+export const PAYMENT_STATUS: Record<string, string> = { recorded: 'Recorded — awaiting verification', verified: 'Verified', rejected: 'Rejected',
+  reversed: 'Reversed' };
+
+export const CREDIT_REFUND_STATUS: Record<string, string> = { requested: 'Requested', approved: 'Approved — not yet paid', rejected: 'Rejected',
+  paid: 'Paid', failed: 'Failed (returned)', cancelled: 'Cancelled' };
+
+export const LEDGER_ENTRY: Record<string, string> = { accrual: 'Commission accrued', reversal: 'Accrual reversed', adjustment: 'Adjustment',
+  waiver: 'Waiver', invoice_gst: 'GST invoiced', invoice_gst_reversal: 'GST reversed (invoice cancelled)', credit_note_gst: 'GST credited',
+  payment: 'Payment applied', payment_reversal: 'Payment reversed', write_off: 'Written off', write_off_reversal: 'Write-off reversed',
+  credit_refund: 'Credit refunded', credit_refund_reversal: 'Refund returned' };
+
 export const COLLECTION_STATUS: Record<string, string> = {
   requested: 'Requested', accepted: 'Accepted', scheduled: 'Scheduled', in_progress: 'In progress', collected: 'Awaiting confirmation',
   confirmed: 'Confirmed', disputed: 'Disputed', voided: 'Voided', cancelled: 'Cancelled', no_show: 'No-show',

@@ -5,13 +5,14 @@ import { useRouter } from 'next/navigation';
 import { api, ApiError, refresh } from '@/lib/api';
 import { useLoad } from '@/lib/use-load';
 import { KpiCard } from '@/components/kit';
+import { FinanceConsole } from '@/components/finance-console';
 
 // COSMY staff console (v3.2 §5.3, §13.12, §18): verification queue with checklist decisions and portal-check evidence,
 // aggregator applications, the maker-checker inbox (approve needs password + authenticator code), the collection
 // dispatch queue, lots (quarantine / release / close) and fraud flags. Every call is refused by the API unless the
 // signed-in staff member has the role and a 2FA-verified session.
 
-interface Me { name: string; platform_roles: string[]; mfa_enabled?: boolean; session_mfa_verified?: boolean }
+interface Me { id: string; name: string; platform_roles: string[]; mfa_enabled?: boolean; session_mfa_verified?: boolean }
 interface OrgRow { id: string; org_type: string; legal_name: string; verification_status: string; status: string; gstin: string | null; state?: string | null }
 
 /** Console KPI row (reference screen 16). Each count is requested on its own; a role that may not read a source shows "—". */
@@ -151,7 +152,8 @@ export default function Admin() {
     return <p className="card error">COSMY Group staff must sign in with an authenticator code to use the console. Sign out and sign in again.</p>;
   }
   const TABS = [['verification', 'KYC & Verification'], ['applications', 'Aggregator applications'], ['inbox', 'Approvals'], ['collections', 'Dispatch queue'],
-    ['lots', 'Lots'], ['flags', 'Fraud flags']];
+    ['lots', 'Lots'], ['flags', 'Fraud flags'],
+    ...(me.platform_roles.some((r) => r === 'finance' || r === 'super_admin') ? [['finance', 'Finance']] : [])];
 
   return (
     <div className="space-y-6">
@@ -289,6 +291,8 @@ export default function Admin() {
                     <button className="btn" disabled={busy} onClick={() => { const reason = ask('Close reason'); if (reason) void act(() => post(`/admin/lots/${l.id}/close`, { reason }), 'Closed.'); }}>Close</button>}
                 </td></tr>))}</tbody></table></div>
         </section>)}
+
+      {tab === 'finance' && <FinanceConsole userId={me.id} />}
 
       {tab === 'flags' && (
         <section className="card"><h2 className="font-semibold">Open fraud flags</h2>

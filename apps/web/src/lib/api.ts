@@ -141,3 +141,13 @@ export async function apiBlob(path: string, init: RequestOptions = {}): Promise<
   if (!res.ok) throw toError(res, await res.json().catch(() => null));
   return res.blob();
 }
+
+/** Downloads an authenticated file (PDF, CSV) to the user's device under `filename`. */
+export async function saveFile(path: string, filename: string, init: RequestOptions = {}): Promise<void> {
+  const url = URL.createObjectURL(await apiBlob(path, init));
+  try {
+    Object.assign(document.createElement('a'), { href: url, download: filename }).click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}

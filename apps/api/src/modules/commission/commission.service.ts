@@ -11,7 +11,16 @@ const SIDES: Side[] = ['buyer', 'seller']; // lock order: buyer side first, then
 
 /** Errors raised by commission_post_entry() (database) and the API code each maps to. Any of them means a broken invariant. */
 const POSTING_ERRORS = ['OBLIGATION_NOT_FOUND', 'ENTRY_TYPE_NOT_AVAILABLE', 'OBLIGATION_CLOSED', 'INVALID_AMOUNT', 'DETERMINATION_MISMATCH',
-  'UNREVERSED_ACCRUAL', 'REVERSAL_TARGET_INVALID', 'ALREADY_REVERSED', 'REVERSAL_NOT_EXACT'];
+  'UNREVERSED_ACCRUAL', 'REVERSAL_TARGET_INVALID', 'ALREADY_REVERSED', 'REVERSAL_NOT_EXACT', 'INTERNAL_OBLIGATION', 'INVALID_ADJUSTMENT',
+  'INVALID_WAIVER', 'INVALID_WRITE_OFF', 'ADMIN_ACTION_REQUIRED', 'ALLOCATION_MISMATCH', 'INVALID_GST_ENTRY', 'OBLIGATION_TRANSITION_INVALID'];
+
+export type EntryType = 'accrual' | 'reversal' | 'adjustment' | 'waiver' | 'write_off' | 'write_off_reversal' | 'invoice_gst'
+  | 'invoice_gst_reversal' | 'credit_note_gst' | 'payment' | 'payment_reversal' | 'credit_refund' | 'credit_refund_reversal';
+
+/** Statuses after which nothing is re-posted to an obligation (§11.15). */
+const CLOSED = ['waived', 'reversed', 'written_off'];
+/** Statuses with a line on an invoice (draft or issued). */
+const INVOICED = ['invoiced', 'due', 'partially_paid', 'paid'];
 
 export interface RepostResult {
   side: Side;
@@ -73,8 +82,8 @@ export class CommissionService {
     const results: RepostResult[] = [];
     for (const { id } of locked) {
       const o = await tx.commissionObligation.findUniqueOrThrow({ where: { id } });
-      if (o.status !== 'pending' && o.status !== 'accrued') {
-        throw new AppError(409, 'OBLIGATION_CLOSED', `The ${o.side} obligation is ${o.status}; it cannot be re-posted in this release.`);
+      if (CLOSED.includes(o.status)) {
+        throw new AppError(409, 'OBLIGATION_CLOSED', `The ${o.side} obligation is ${o.status}; it cannot be re-posted.`);
       }
       const snapshot = o.ruleSnapshot as unknown as RuleSnapshot;
       const { base, commission } = this.target(snapshot, det.finalQtyKg, det.pricePaisePerKg);
@@ -94,6 +103,11 @@ export class CommissionService {
           // not confirmed (G2-L2): recorded as null, not assumed.
           tax_treatment: { rate_bps: snapshot.gst_rate_bps, sac: snapshot.sac_code, supply_type: null } });
       }
+      // §9.8 posting rule: a system re-posting on an invoiced obligation stays UNCOVERED (Δ) and flags the obligation, so
+      // Finance's "Invoice corrections pending" queue issues the credit note or supplementary line. R1 still holds.
+      if (INVOICED.includes(o.status) && (reversal || accrual)) {
+        await tx.commissionObligation.update({ where: { id: o.id }, data: { invoiceCorrectionRequired: true } });
+      }
       const after = await tx.commissionObligation.findUniqueOrThrow({ where: { id: o.id } });
       await this.audit.write(tx, { action: live.length > 0 ? 'commission.adjusted' : 'commission.accrued', resourceType: 'commission_obligation',
         resourceId: o.id, before: { status: o.status, accrued_paise: o.accruedPaise.toString() },
@@ -105,7 +119,8 @@ export class CommissionService {
     return results;
   }
 
-  private async post(tx: Tx, obligationId: string, type: 'accrual' | 'reversal', amount: bigint, meta: Record<string, unknown>): Promise<string> {
+  /** The only way any service posts to the ledger: commission_post_entry() in the caller's transaction. */
+  async post(tx: Tx, obligationId: string, type: EntryType, amount: bigint, meta: Record<string, unknown>): Promise<string> {
     try {
       const r = await tx.$queryRaw<{ id: string }[]>`
         SELECT commission_post_entry(${obligationId}::uuid, ${type}, ${amount.toString()}::bigint, ${JSON.stringify(meta)}::jsonb)::text AS id`;

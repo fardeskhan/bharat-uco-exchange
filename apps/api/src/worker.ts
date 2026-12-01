@@ -14,6 +14,7 @@ import { OffersService } from './modules/marketplace/offers.service';
 import { loadConfig } from './platform/config';
 import { JobsService } from './platform/jobs.service';
 import { MailService } from './platform/mail.service';
+import { ReconciliationService } from './modules/commission/reconciliation.service';
 
 // Worker process (v3.2 §16.1, §16.9): same codebase as the API, separate start command, no HTTP listener.
 async function main(): Promise<void> {
@@ -36,6 +37,11 @@ async function main(): Promise<void> {
     'deal-reservation-alert': () => app.get(DealFulfilmentService).runReservationAlert(new Date()),
     'claim-window-close': () => app.get(DealFulfilmentService).runCompletion(new Date()),
     'send-notification-email': () => app.get(MailService).runDelivery(new Date()),
+    'commission-reconciliation': async () => {
+      const r = await app.get(ReconciliationService).run({ raiseFlags: true });
+      return { ok: r.ok, obligations: r.obligations, r1: r.r1_failures.length, r2: r.r2_failures.length, r3: r.r3_failures.length,
+        r5: r.r5_failures.length, r4_difference: r.r4.difference };
+    },
   };
 
   for (const queue of JOB_QUEUES) {
