@@ -55,6 +55,10 @@ describe('Authentication (v3.2 §11.1, §13.2, §16.5)', () => {
   it('S-12: auth endpoints are rate-limited per IP (10/min) → 429', async () => {
     const fixedIp = ip();
     const statuses: number[] = [];
+    // The limiter uses fixed one-minute windows; start clear of a window boundary so the 12 requests share one window
+    // (otherwise the count legitimately restarts mid-test, which made this test flaky in CI). The limiter is unchanged.
+    const toBoundary = 60_000 - (Date.now() % 60_000);
+    if (toBoundary < 10_000) await new Promise((r) => setTimeout(r, toBoundary + 100));
     for (let i = 0; i < 12; i++) {
       const r = await http(ctx).post('/api/v1/auth/login').set('x-test-client-ip', fixedIp)
         .send({ email: uniqueEmail('nobody'), password: 'whatever-123456' });
