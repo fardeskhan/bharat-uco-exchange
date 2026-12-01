@@ -300,6 +300,56 @@ describe('Refunds and chargebacks (§8.5, §11.17)', () => {
   });
 });
 
+describe('Academy revenue reporting (category A) and payment reconciliation', () => {
+  it('per-course gross, refunds, chargebacks, fees and net reconcile with the payment records; CSV is category A and audited; Finance only', async () => {
+    const course = await ctx.owner.academyCourse.findUniqueOrThrow({ where: { id: courseId } });
+    const r = await get(fin1, '/admin/reports/academy-revenue');
+    expect([r.status, r.body.category, r.body.financial]).toEqual([200, 'A: COSMY Academy revenue (course fees)', true]);
+    const row = r.body.rows.find((x: { course: string }) => x.course === course.slug);
+    // Independent recomputation from the payment tables (synthetic, capture gateway).
+    const enrolIds = (await ctx.owner.academyEnrollment.findMany({ where: { courseId }, select: { id: true } })).map((e) => e.id);
+    const txns = await ctx.owner.coursePaymentTransaction.findMany({ where: { enrollmentId: { in: enrolIds }, status: { notIn: ['authorized', 'failed'] } } });
+    const refunds = await ctx.owner.coursePaymentRefund.findMany({ where: { status: 'processed', transactionId: { in: txns.map((x) => x.id) } } });
+    const lost = await ctx.owner.coursePaymentStatusEvent.findMany({ where: { subject: 'transaction', fromStatus: 'disputed', toStatus: 'refunded', subjectId: { in: txns.map((x) => x.id) } } });
+    const gross = txns.reduce((a, x) => a + x.amountPaise, 0n);
+    const refunded = refunds.reduce((a, x) => a + x.amountPaise, 0n);
+    const cb = lost.reduce((a, e) => a + txns.find((x) => x.id === e.subjectId)!.amountPaise, 0n);
+    const fees = txns.reduce((a, x) => a + (x.gatewayFeePaise ?? 0n) + (x.gatewayTaxPaise ?? 0n), 0n);
+    expect([Number(row.payments), BigInt(row.gross_paise), BigInt(row.refunded_paise), BigInt(row.chargeback_lost_paise), BigInt(row.gateway_fees_paise)])
+      .toEqual([txns.length, gross, refunded, cb, fees]);
+    expect(refunded > 0n && cb > 0n).toBe(true); // the refund and the lost chargeback above are both counted
+    expect(BigInt(row.net_paise)).toBe(gross - refunded - cb - fees);
+    const total = r.body.rows.at(-1);
+    expect(total.course).toBe('TOTAL');
+    expect(BigInt(total.net_paise)).toBe(BigInt(total.gross_paise) - BigInt(total.refunded_paise) - BigInt(total.chargeback_lost_paise) - BigInt(total.gateway_fees_paise));
+    expect(r.body.notes.join(' ')).toMatch(/never commission or deal settlement/);
+    // A period before any payment is empty but for the total.
+    expect((await get(fin1, '/admin/reports/academy-revenue?from=2020-01-01&to=2020-01-31')).body.rows).toEqual([expect.objectContaining({ course: 'TOTAL', gross_paise: '0' })]);
+    // Access: Finance and Super Admin; the Academy Admin cannot read revenue.
+    expect((await get(admin, '/admin/reports/academy-revenue')).status).toBe(403);
+    expect((await get(sa, '/admin/reports/academy-revenue')).status).toBe(200);
+    const csv = await get(fin1, '/admin/reports/academy-revenue.csv');
+    expect([csv.status, String(csv.text).split('\n')[1]]).toEqual([200, '# Category: A: COSMY Academy revenue (course fees)']);
+    expect(String(csv.text)).toContain(course.slug);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'report.exported', resourceId: 'academy-revenue', actorUserId: fin1.userId } })).toBe(1);
+  });
+
+  it('reconciliation holds for the payments above, and detects paid access without a verified payment', async () => {
+    const check = async () => Object.fromEntries((await get(fin1, '/admin/reports/academy-reconciliation')).body.rows
+      .map((x: { check: string; count: number; ok: string | boolean }) => [x.check.split(':')[0], x]));
+    let c = await check();
+    expect([c['Refund ledger'].ok, c['Access only with verified payment'].ok, c['Paid orders without a captured transaction'].ok]).toEqual(['true', 'true', 'true']);
+    // Simulate a defect that bypassed the services (owner connection): a paid enrollment activated with no captured payment.
+    const s = await newUser(ctx, 'acrecon');
+    const co = await post(s, `/academy/courses/${courseId}/checkout`, { course_terms_version_id: terms.course, refund_policy_version_id: terms.refund });
+    await ctx.owner.academyEnrollment.update({ where: { id: co.body.enrollment_id }, data: { status: 'active' } });
+    c = await check();
+    expect([c['Access only with verified payment'].ok, Number(c['Access only with verified payment'].count)]).toEqual(['false', 1]);
+    await ctx.owner.academyEnrollment.update({ where: { id: co.body.enrollment_id }, data: { status: 'cancelled', cancelledAt: new Date() } }); // undo the simulated defect
+    expect((await check())['Access only with verified payment'].ok).toBe('true');
+  });
+});
+
 describe('Academy authoring: editing, ordering, question replacement, publication controls (DEC-RB-AUTH-1)', () => {
   const patch = (s: { token: string }, path: string, body: object) => http(ctx).patch(`${API}${path}`).set(bearer(s)).send(body);
   const opts = [{ id: 'a', text: 'Right' }, { id: 'b', text: 'Wrong' }, { id: 'c', text: 'Also wrong' }];

@@ -11,7 +11,8 @@ import { SettingsService } from '../settings/settings.service';
 // facilitated deal value (B) is never presented as COSMY revenue (A, C) — M-10. Financial reports (C) need a Finance or Super
 // Admin role; the others need `reports:read`. CSV exports are audited (§17 "Export (logged)"). Read-only: no report writes data.
 
-export type Category = 'Operations' | 'Risk' | 'B: facilitated value (not COSMY revenue)' | 'C: COSMY commission (revenue on collection)';
+export type Category = 'Operations' | 'Risk' | 'A: COSMY Academy revenue (course fees)' | 'B: facilitated value (not COSMY revenue)'
+  | 'C: COSMY commission (revenue on collection)';
 export interface Report { name: string; title: string; category: Category; financial: boolean; generated_at: string; params: Record<string, string | null>;
   columns: string[]; rows: Record<string, string | number | null>[]; notes: string[] }
 
@@ -34,7 +35,12 @@ export const REPORTS: Record<string, { title: string; category: Category; financ
   'commission-reconciliation': { title: 'Commission reconciliation (R1–R5), unapplied receipts, credit balances and refunds, cancelled invoices, write-offs',
     category: 'C: COSMY commission (revenue on collection)', financial: true },
   'overdue-commission': { title: 'Overdue commission by organization (B8): restriction candidates', category: 'C: COSMY commission (revenue on collection)', financial: true },
+  'academy-revenue': { title: 'Academy course fees by course: gross, refunds, chargebacks, gateway fees and net', category: 'A: COSMY Academy revenue (course fees)', financial: true },
+  'academy-reconciliation': { title: 'Academy payment reconciliation: refund ledger, access only with verified payment, orders, duplicates, stuck refunds',
+    category: 'A: COSMY Academy revenue (course fees)', financial: true },
 };
+
+const big = (v: unknown) => BigInt(String(v ?? 0));
 
 @Injectable()
 export class ReportsService {
@@ -196,6 +202,73 @@ export class ReportsService {
                  (max((now() AT TIME ZONE 'Asia/Kolkata')::date - open.due_date) >= ${days}) AS restriction_candidate
             FROM open JOIN organizations o ON o.id = open.org_id WHERE open.outstanding > 0 GROUP BY o.id ORDER BY max_days_overdue DESC`;
         notes.push(`B8 (RECOMMENDED, CA approval pending): restriction of new offers and deals at ${days} days overdue is applied manually by staff (POST /admin/orgs/{id}/restrict, with a reason); automatic restriction is P1. Existing deals are never affected.`);
+        break;
+      }
+      case 'academy-revenue': {
+        // Gross: money captured in the period (captured, later refunded or disputed; never authorized-only or failed). Refunds by the
+        // date the gateway processed them; chargebacks lost by the date of the gateway's decision; fees as reported by the gateway.
+        const perCourse = await this.prisma.$queryRaw<Row[]>`
+          WITH tx AS (SELECT t.*, e.course_id FROM course_payment_transactions t JOIN academy_enrollments e ON e.id = t.enrollment_id),
+          gross AS (SELECT course_id, count(*)::int AS payments, sum(amount_paise)::bigint AS gross_paise,
+                      COALESCE(sum(amount_paise) FILTER (WHERE is_duplicate), 0)::bigint AS duplicate_paise,
+                      sum(COALESCE(gateway_fee_paise, 0) + COALESCE(gateway_tax_paise, 0))::bigint AS gateway_fees_paise
+                      FROM tx WHERE status NOT IN ('authorized', 'failed') AND COALESCE(captured_at, created_at) BETWEEN ${from} AND ${to} GROUP BY course_id),
+          ref AS (SELECT tx.course_id, count(*)::int AS refunds, sum(r.amount_paise)::bigint AS refunded_paise FROM course_payment_refunds r
+                    JOIN tx ON tx.id = r.transaction_id WHERE r.status = 'processed' AND r.processed_at BETWEEN ${from} AND ${to} GROUP BY tx.course_id),
+          cb AS (SELECT tx.course_id, sum(tx.amount_paise - COALESCE((SELECT sum(r.amount_paise) FROM course_payment_refunds r
+                    WHERE r.transaction_id = tx.id AND r.status = 'processed'), 0))::bigint AS chargeback_lost_paise
+                    FROM course_payment_status_events ev JOIN tx ON tx.id = ev.subject_id
+                   WHERE ev.subject = 'transaction' AND ev.from_status = 'disputed' AND ev.to_status = 'refunded' AND ev.at BETWEEN ${from} AND ${to} GROUP BY tx.course_id),
+          pending AS (SELECT tx.course_id, sum(r.amount_paise)::bigint AS refunds_pending_paise FROM course_payment_refunds r JOIN tx ON tx.id = r.transaction_id
+                    WHERE r.status IN ('requested', 'approved', 'processing', 'failed') GROUP BY tx.course_id),
+          disputed AS (SELECT course_id, sum(amount_paise)::bigint AS disputed_open_paise FROM tx WHERE status = 'disputed' GROUP BY course_id)
+          SELECT c.slug AS course, c.title, COALESCE(g.payments, 0) AS payments, COALESCE(g.gross_paise, 0)::bigint AS gross_paise,
+                 COALESCE(g.duplicate_paise, 0)::bigint AS duplicate_paise, COALESCE(r.refunds, 0) AS refunds, COALESCE(r.refunded_paise, 0)::bigint AS refunded_paise,
+                 COALESCE(cb.chargeback_lost_paise, 0)::bigint AS chargeback_lost_paise, COALESCE(g.gateway_fees_paise, 0)::bigint AS gateway_fees_paise,
+                 COALESCE(p.refunds_pending_paise, 0)::bigint AS refunds_pending_paise, COALESCE(d.disputed_open_paise, 0)::bigint AS disputed_open_paise
+            FROM academy_courses c LEFT JOIN gross g ON g.course_id = c.id LEFT JOIN ref r ON r.course_id = c.id LEFT JOIN cb ON cb.course_id = c.id
+            LEFT JOIN pending p ON p.course_id = c.id LEFT JOIN disputed d ON d.course_id = c.id
+           WHERE g.course_id IS NOT NULL OR r.course_id IS NOT NULL OR cb.course_id IS NOT NULL OR p.course_id IS NOT NULL OR d.course_id IS NOT NULL
+           ORDER BY c.slug`;
+        const withNet: Row[] = perCourse.map((r) => ({ ...r, net_paise: big(r.gross_paise) - big(r.refunded_paise) - big(r.chargeback_lost_paise) - big(r.gateway_fees_paise) }));
+        const sum = (k: string) => withNet.reduce((a, r) => a + big((r as Row)[k]), 0n);
+        const total: Row = { course: 'TOTAL', title: null, payments: withNet.reduce((a, r) => a + Number(r.payments ?? 0), 0) };
+        for (const k of ['gross_paise', 'duplicate_paise']) total[k] = sum(k);
+        total.refunds = withNet.reduce((a, r) => a + Number(r.refunds ?? 0), 0);
+        for (const k of ['refunded_paise', 'chargeback_lost_paise', 'gateway_fees_paise', 'refunds_pending_paise', 'disputed_open_paise', 'net_paise']) total[k] = sum(k);
+        rows = [...withNet, total];
+        notes.push('Category A: Academy course fees are COSMY Group revenue (Academy gateway account), never commission or deal settlement (§7.1).');
+        notes.push('net = gross - refunds processed - chargebacks lost - gateway fees (incl. tax on fees). Duplicate payments are inside gross and are owed back until refunded.');
+        notes.push('Amounts are as charged, gross of any GST: the GST treatment of training fees is pending CA advice (B11). This is not a tax statement.');
+        notes.push('Pending refunds and open chargebacks are shown as at now, not for the period.');
+        break;
+      }
+      case 'academy-reconciliation': {
+        const r = await this.prisma.$queryRaw<Row[]>`SELECT
+            (SELECT count(*) FROM course_payment_transactions t WHERE t.refunded_amount_paise <> CASE
+                 WHEN t.status = 'refunded' AND t.payment_dispute_ref IS NOT NULL AND NOT t.dispute_after_refund THEN t.amount_paise
+                 ELSE COALESCE((SELECT sum(x.amount_paise) FROM course_payment_refunds x WHERE x.transaction_id = t.id AND x.status = 'processed'), 0) END)::int AS refund_ledger,
+            (SELECT count(*) FROM academy_enrollments e WHERE e.price_paise_snapshot > 0 AND e.status IN ('active', 'completed')
+               AND NOT EXISTS (SELECT 1 FROM course_payment_transactions t WHERE t.enrollment_id = e.id AND t.status IN ('captured', 'partially_refunded')
+                               AND NOT t.is_duplicate))::int AS access_without_payment,
+            (SELECT count(*) FROM course_payment_orders o WHERE o.status = 'paid'
+               AND NOT EXISTS (SELECT 1 FROM course_payment_transactions t WHERE t.order_id = o.id AND t.status NOT IN ('authorized', 'failed')))::int AS paid_order_without_capture,
+            (SELECT count(*) FROM course_payment_transactions t WHERE t.is_duplicate AND t.refunded_amount_paise < t.amount_paise)::int AS duplicates_unrefunded,
+            (SELECT COALESCE(sum(t.amount_paise - t.refunded_amount_paise), 0) FROM course_payment_transactions t
+               WHERE t.is_duplicate AND t.refunded_amount_paise < t.amount_paise)::bigint AS duplicates_unrefunded_paise,
+            (SELECT count(*) FROM course_payment_refunds x WHERE x.status = 'failed' OR (x.status = 'processing' AND x.processing_at < now() - interval '3 days'))::int AS refunds_stuck,
+            (SELECT count(*) FROM course_payment_orders o WHERE o.status = 'mismatch_review')::int AS orders_in_mismatch_review`;
+        const x = r[0] ?? {};
+        rows = [
+          { check: 'Refund ledger: refunded amount = processed refunds (or the full amount after a lost chargeback)', count: x.refund_ledger, amount_paise: null, ok: Number(x.refund_ledger) === 0 },
+          { check: 'Access only with verified payment: paid enrollments in access without a captured payment', count: x.access_without_payment, amount_paise: null, ok: Number(x.access_without_payment) === 0 },
+          { check: 'Paid orders without a captured transaction', count: x.paid_order_without_capture, amount_paise: null, ok: Number(x.paid_order_without_capture) === 0 },
+          { check: 'Duplicate payments not yet refunded (owed back)', count: x.duplicates_unrefunded, amount_paise: x.duplicates_unrefunded_paise, ok: Number(x.duplicates_unrefunded) === 0 },
+          { check: 'Refunds failed, or processing for more than 3 days', count: x.refunds_stuck, amount_paise: null, ok: Number(x.refunds_stuck) === 0 },
+          { check: 'Orders in mismatch review (Finance decides by maker-checker)', count: x.orders_in_mismatch_review, amount_paise: null, ok: Number(x.orders_in_mismatch_review) === 0 },
+        ];
+        notes.push(rows.every((y) => y.ok) ? 'All Academy payment checks hold.' : 'Differences found: review them in Academy > Payments and Refunds.');
+        notes.push('As at now (not period-bound). The gateway is the payment record of truth; the reconciliation job re-fetches open orders and refunds.');
         break;
       }
     }
