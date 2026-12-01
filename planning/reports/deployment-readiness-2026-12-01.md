@@ -37,7 +37,6 @@ hard-coded `localhost` API origin (now follows `NEXT_PUBLIC_API_URL`). Corepack 
 | Enforcing web CSP (SEC-02) | Report-only until a clean staging run shows no violations | Staging run |
 | Dev-tooling upgrade (SEC-01) | vitest/eslint majors, separate regression | Separate change |
 | Smaller runtime images | Images keep dev dependencies (≈216 MB API) for the one-off migration command; works, not minimal | Optional optimisation |
-| Browser check of the appeal withdrawal | Needs a resolved, appealed deal between two signed-in party accounts in the dev data; covered by an automated test | Demo data on staging |
 
 ## 3. Commits and CI (GitHub Actions, verified on GitHub)
 
@@ -164,7 +163,7 @@ Legend: ✅ yes · ⚠️ partial · ❌ no. "External" = verified against the r
 | B8 overdue ladder | ✅ | ✅ | ✅ | ❌ (job, no screen) | n/a | ❌ DEC-M5-3 / B8 | ❌ | ❌ |
 | Payment-evidence upload | ✅ | ✅ | ✅ | ❌ | n/a | n/a | ❌ | ❌ |
 | M6 disputes, appeals, cross-lot | ✅ | ✅ | ✅ | ⚠️ (screens earlier; cross-lot not clicked) | n/a | ❌ DEC-M6 | ❌ | ❌ |
-| Appeal withdrawal by agreement | ✅ | ✅ | ✅ | ❌ | n/a | ❌ DEC-M6-6 | ❌ | ❌ |
+| Appeal withdrawal by agreement | ✅ | ✅ | ✅ | ✅ (2 Dec, synthetic scenario) | n/a | ❌ DEC-M6-6 | ❌ | ❌ |
 | Dispute e-mails | ✅ | ✅ | ✅ | n/a | ❌ (Resend not configured) | ❌ DEC-M6-5 | ❌ | ❌ |
 | M7 reports, audit viewer, integrity | ✅ | ✅ | ✅ | ✅ | n/a | ❌ | ❌ | ❌ |
 | P1 report charts | ✅ | ⚠️ (build/typecheck; no unit test) | ✅ | ✅ | n/a | n/a | ❌ | ❌ |

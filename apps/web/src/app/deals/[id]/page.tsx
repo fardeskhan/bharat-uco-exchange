@@ -285,8 +285,9 @@ function DealView() {
             <form className="flex flex-wrap gap-2" onSubmit={(e) => {
               e.preventDefault(); const f = new FormData(e.currentTarget);
               void run('qty-confirm', (k) => post('/quantity/confirm', k, { qty_kg: parseKg(String(f.get('qty'))), expected_determination_id: deal.current_determination_id }) as
-                Promise<{ agreed?: boolean; closed_dispute_ids?: string[] }>,
+                Promise<{ agreed?: boolean; closed_dispute_ids?: string[]; appeals_withdrawn?: string[] }>,
                 (r) => !r.agreed ? 'Your figure is recorded; it becomes final when both sides confirm the same figure.'
+                  : r.appeals_withdrawn?.length ? 'Both sides agreed. The quantity is final and the pending appeal is withdrawn by agreement (§11.18).'
                   : r.closed_dispute_ids?.length ? 'Both sides agreed. The quantity is final and the automatic quantity dispute is closed by agreement (SPEC-44).'
                   : 'Both sides agreed. The quantity is final.');
             }}>

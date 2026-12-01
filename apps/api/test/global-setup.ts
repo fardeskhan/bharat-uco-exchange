@@ -37,6 +37,12 @@ export default async function setup(): Promise<() => Promise<void>> {
   process.env.TEST_RUN_DB = dbName; // inherited by the test worker processes
 
   return async () => {
+    // Local diagnostics only: keep this run's database for inspection (e.g. a browser check against a scenario a test built).
+    // Never set in CI. The kept database holds synthetic data only and is dropped by hand.
+    if (process.env.UCOEX_KEEP_TEST_DB === '1' && !process.env.CI) {
+      console.log(`UCOEX_KEEP_TEST_DB: kept database ${dbName}`);
+      return;
+    }
     const c = new Client({ connectionString: adminUrl() });
     await c.connect();
     // Only the database this run created. Connections held by the app role can outlive the test worker for a moment
