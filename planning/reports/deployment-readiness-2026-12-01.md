@@ -59,7 +59,9 @@ hard-coded `localhost` API origin (now follows `NEXT_PUBLIC_API_URL`). Corepack 
 | `defa684` | Report charts | 46696903255 | success |
 | `4b3f234` | Settlement import | 46697592191 | success |
 | `6cc7592` | Deployment readiness (incl. new `container-images` job) | 46700473484 | success (build-test, container-images, secrets-scan) |
-| `11d3622` | Editor PDF upload | 46701331399 | see the PR checks (in progress when this was written) |
+| `11d3622` | Editor PDF upload | 46701331399 | success (build-test, container-images, secrets-scan) |
+| `91134c8`, `84bf8f2` | Readiness report, staging request | 46703866413, 46706165761 | success |
+| `9bb57eb` | Appeal-withdrawal message fix, keep-DB option | 46732969840 | **failure** — the B8 ladder test set its due date from the UTC calendar date while overdue days are counted in IST; run at 20:04 UTC (next day in IST) it saw 17 days instead of 16. Test fixed in the next commit; the service was correct |
 
 ## 4. Test results (local, Node 22.23.5, PostgreSQL 16, Windows)
 

@@ -346,7 +346,10 @@ describe('B8 overdue-commission ladder (§9.10, P1 automation)', () => {
     const setDue = async (daysAgo: number) => {
       await ctx.owner.$executeRawUnsafe(`ALTER TABLE commission_invoices DISABLE TRIGGER USER`);
       try {
-        await ctx.owner.commissionInvoice.update({ where: { id: inv.id }, data: { dueDate: new Date(Date.now() - daysAgo * 86400_000) } });
+        // Due dates are calendar days and overdue days are counted in India (IST): set the IST date N days ago, at any hour of the run.
+        const istToday = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+        await ctx.owner.commissionInvoice.update({ where: { id: inv.id },
+          data: { dueDate: new Date(new Date(`${istToday}T00:00:00Z`).getTime() - daysAgo * 86400_000) } });
       } finally {
         await ctx.owner.$executeRawUnsafe(`ALTER TABLE commission_invoices ENABLE TRIGGER USER`);
       }
