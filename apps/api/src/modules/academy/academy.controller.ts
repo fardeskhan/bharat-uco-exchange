@@ -44,6 +44,12 @@ export class AcademyController {
   @Get('lessons/:id')
   lesson(@Param('id', ParseUUIDPipe) id: string, @Auth() auth: AuthContext, @Req() req: AppRequest) { return this.academy.lesson(auth.userId, id, req); }
 
+  @Get('lessons/:id/pdf')
+  async lessonPdf(@Param('id', ParseUUIDPipe) id: string, @Auth() auth: AuthContext, @Req() req: AppRequest) {
+    const f = await this.academy.lessonPdf(auth.userId, id, req);
+    return new StreamableFile(f.pdf, { type: 'application/pdf', disposition: `attachment; filename="${f.filename}"` });
+  }
+
   @Post('lessons/:id/progress') @HttpCode(200)
   progress(@Param('id', ParseUUIDPipe) id: string, @Auth() auth: AuthContext, @Body() body: unknown, @Req() req: AppRequest) {
     return this.academy.progress(auth.userId, id, parseBody(ProgressBody, body), req);

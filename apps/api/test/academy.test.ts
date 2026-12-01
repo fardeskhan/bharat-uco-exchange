@@ -300,6 +300,49 @@ describe('Refunds and chargebacks (§8.5, §11.17)', () => {
   });
 });
 
+describe('Lesson PDFs are watermarked for the student (§8.4 content protection)', () => {
+  it('a PDF lesson is never a raw storage link; the download is stamped with the student name and e-mail on every page, audited, enrolled only', async () => {
+    const { renderPdf } = await import('../src/platform/pdf');
+    const source = renderPdf('Synthetic lesson handout', Array.from({ length: 70 }, (_, i) => ({ text: `Synthetic line ${i + 1}` }))); // two pages
+    const u = await post(admin, '/admin/academy/content/upload-url', { mime: 'application/pdf', size_bytes: source.length });
+    expect(u.status, JSON.stringify(u.body)).toBe(201);
+    expect((await fetch(u.body.upload_url, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: new Uint8Array(source) })).ok).toBe(true);
+    expect((await post(admin, `/admin/academy/content/${u.body.file_id}/complete`)).status).toBe(200);
+    const c = await post(admin, '/admin/academy/courses', { slug: `pdf-course-${Date.now()}`, title: 'Synthetic PDF Course', price_paise: '0' });
+    const m = await post(admin, `/admin/academy/courses/${c.body.id}/modules`, { title: 'Handouts' });
+    const l = await post(admin, `/admin/academy/modules/${m.body.id}/lessons`, { title: 'Handout', type: 'pdf', file_id: u.body.file_id, est_minutes: 3 });
+    expect(l.status, JSON.stringify(l.body)).toBe(201);
+    const q = await post(admin, `/admin/academy/courses/${c.body.id}/quizzes`, { title: 'Final', is_final: true, questions_per_attempt: 1, time_limit_min: 5 });
+    await post(admin, `/admin/academy/quizzes/${q.body.id}/questions`, { stem: 'Synthetic?', options: [{ id: 'a', text: 'Yes' }, { id: 'b', text: 'No' }], correct_option_ids: ['a'] });
+    expect((await post(admin, `/admin/academy/courses/${c.body.id}/publish`)).body.status).toBe('published');
+
+    const outsider = await newUser(ctx, 'acpdfout');
+    expect((await get(outsider, `/academy/lessons/${l.body.id}/pdf`)).status).toBeGreaterThanOrEqual(403); // not enrolled
+    const s = await newUser(ctx, 'acpdf');
+    expect((await post(s, `/academy/courses/${c.body.id}/checkout`, { course_terms_version_id: terms.course, refund_policy_version_id: terms.refund })).body.status).toBe('active');
+    const view = await get(s, `/academy/lessons/${l.body.id}`);
+    expect([view.body.media_url, view.body.pdf_download]).toEqual([null, `/academy/lessons/${l.body.id}/pdf`]);
+    const dl = await get(s, `/academy/lessons/${l.body.id}/pdf`).buffer(true);
+    expect([dl.status, dl.headers['content-type']]).toEqual([200, 'application/pdf']);
+    const out = dl.body as Buffer;
+    const user = await ctx.owner.user.findUniqueOrThrow({ where: { email: s.email } });
+    // pdf-lib writes the stamp as hex text in Flate-compressed content streams: inflate them and count the e-mail (footer + diagonal per page).
+    const hex = Buffer.from(user.email, 'latin1').toString('hex').toUpperCase();
+    const { inflateSync } = await import('node:zlib');
+    const raw = out.toString('latin1');
+    const streams = [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((x) => {
+      const b = Buffer.from(x[1]!, 'latin1');
+      try { return inflateSync(b).toString('latin1'); } catch { return b.toString('latin1'); }
+    }).join('\n');
+    const { PDFDocument } = await import('pdf-lib');
+    const doc = await PDFDocument.load(out);
+    expect(doc.getPageCount()).toBe(2);
+    expect(streams.split(hex).length - 1).toBeGreaterThanOrEqual(2 * 2);
+    expect(out.equals(source)).toBe(false);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'lesson.pdf_downloaded', resourceId: l.body.id, actorUserId: user.id } })).toBe(1);
+  });
+});
+
 describe('Academy revenue reporting (category A) and payment reconciliation', () => {
   it('per-course gross, refunds, chargebacks, fees and net reconcile with the payment records; CSV is category A and audited; Finance only', async () => {
     const course = await ctx.owner.academyCourse.findUniqueOrThrow({ where: { id: courseId } });

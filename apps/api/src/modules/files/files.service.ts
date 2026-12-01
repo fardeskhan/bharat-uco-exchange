@@ -118,6 +118,23 @@ export class FilesService implements OnModuleInit {
     return { url: await this.sign(f), expires_in: GET_TTL_S };
   }
 
+  /**
+   * The bytes of a verified academy content file, for server-side processing (the PDF watermark, §8.4). The SHA-256 recorded at
+   * verification is checked again, so a changed object in storage is refused instead of being served.
+   */
+  async academyContentBytes(fileId: string): Promise<{ bytes: Buffer; mime: string }> {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, bucket: 'academy', purpose: 'academy_content', uploadStatus: 'verified' } });
+    if (!f) throw Errors.notFound();
+    const obj = await this.s3.send(new GetObjectCommand({ Bucket: this.bucketName('academy'), Key: f.objectKey }));
+    const parts: Buffer[] = [];
+    for await (const chunk of obj.Body as Readable) parts.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+    const bytes = Buffer.concat(parts);
+    if (createHash('sha256').update(bytes).digest('hex') !== f.sha256) {
+      throw new AppError(500, 'FILE_INTEGRITY', 'The stored content does not match its verified fingerprint.');
+    }
+    return { bytes, mime: f.mime };
+  }
+
   private async issueUpload(orgId: string | null, userId: string, bucket: Bucket, purposeCode: string, mime: string, sizeBytes: number, req: AppRequest) {
     const input = { mime, size_bytes: sizeBytes, purpose: purposeCode };
     const purpose = { bucket };

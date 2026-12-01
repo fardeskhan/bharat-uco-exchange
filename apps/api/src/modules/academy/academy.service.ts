@@ -5,6 +5,7 @@ import { AuditService } from '../../platform/audit.service';
 import { APP_CONFIG, AppConfig, webBaseUrl } from '../../platform/config';
 import { AppError, Errors } from '../../platform/errors';
 import { renderPdf } from '../../platform/pdf';
+import { watermarkPdf } from '../../platform/pdf-watermark';
 import { qrModules } from '../../platform/qr';
 import { PrismaService, Tx } from '../../platform/prisma.service';
 import type { AppRequest } from '../../platform/request';
@@ -189,11 +190,26 @@ export class AcademyService {
         create: { id: crypto.randomUUID(), enrollmentId: r.e.id, lessonId } });
       return r;
     });
-    const media = lesson.fileId ? await this.files.academyContentUrl(lesson.fileId) : null;
+    // §8.4: a PDF is never handed out as a raw storage link; it is downloaded through the API, watermarked for this student.
+    const media = lesson.fileId && lesson.type === 'video' ? await this.files.academyContentUrl(lesson.fileId) : null;
     const p = await this.prisma.academyLessonProgress.findUniqueOrThrow({ where: { enrollmentId_lessonId: { enrollmentId: e.id, lessonId } } });
     return { id: lesson.id, title: lesson.title, type: lesson.type, body: lesson.bodySanitized, media_url: media?.url ?? null, media_expires_in: media?.expires_in ?? null,
+      pdf_download: lesson.type === 'pdf' ? `/academy/lessons/${lesson.id}/pdf` : null,
       est_minutes: lesson.estMinutes, required: lesson.required, first_opened_at: p.firstOpenedAt, completed_at: p.completedAt,
-      watermark: lesson.type === 'pdf' ? 'Shown to the enrolled student only; downloads are personal (§8.4).' : null };
+      watermark: lesson.type === 'pdf' ? 'Your copy is stamped with your name and e-mail; downloads are personal (§8.4).' : null };
+  }
+
+  /** GET /academy/lessons/{id}/pdf: the lesson PDF stamped with the student's name, e-mail and download time on every page (§8.4). */
+  async lessonPdf(userId: string, lessonId: string, req: AppRequest) {
+    const { lesson } = await this.prisma.$transaction((tx) => this.lessonFor(tx, userId, lessonId));
+    if (lesson.type !== 'pdf' || !lesson.fileId) throw Errors.notFound();
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true } });
+    const src = await this.files.academyContentBytes(lesson.fileId);
+    const at = new Date();
+    const pdf = await watermarkPdf(src.bytes, { name: user.name, email: user.email, at });
+    await this.audit.write(this.prisma, { action: 'lesson.pdf_downloaded', resourceType: 'academy_lesson', resourceId: lessonId,
+      after: { watermarked: true, bytes: pdf.length } }, req);
+    return { pdf, filename: `lesson-${lessonId.slice(0, 8)}.pdf` };
   }
 
   /** POST /academy/lessons/{id}/progress: video heartbeat {position_seconds} or {complete: true} for text/PDF (§8.1 rules). */

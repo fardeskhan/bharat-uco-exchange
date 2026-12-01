@@ -6,7 +6,8 @@ import { errorMessage } from '@/lib/errors';
 import { useLoad } from '@/lib/use-load';
 import { Alerts } from '@/components/ui';
 
-// Learning (v3.2 §8.1, §11.7, §11.8): lessons from the server (text is shown as text, media through short-lived signed links), completion
+// Learning (v3.2 §8.1, §8.4, §11.7, §11.8): lessons from the server (text is shown as text, video through short-lived signed links, PDFs
+// downloaded through the API and stamped with the student's name and e-mail), completion
 // only after the minimum time, and a server-scored assessment whose correct answers never reach the browser.
 
 interface Outline { id: string; title: string; lessons: { id: string; title: string; type: string; est_minutes: number; completed: boolean }[] }
@@ -14,7 +15,8 @@ interface Enrollment { id: string; status: string; course: { title: string }; su
   quizzes: { id: string; title: string; is_final: boolean; time_limit_min: number; questions: number;
     attempts: { id: string; attempt_no: number; status: string; score_pct: string | null; passed: boolean | null }[] }[];
   certificate: { id: string; status: string; verificationCode: string } | null }
-interface Lesson { id: string; title: string; type: string; body: string | null; media_url: string | null; est_minutes: number; completed_at: string | null }
+interface Lesson { id: string; title: string; type: string; body: string | null; media_url: string | null; pdf_download: string | null;
+  watermark: string | null; est_minutes: number; completed_at: string | null }
 interface Attempt { attempt_id: string; deadline_at: string; questions: { id: string; stem: string; options: { id: string; text: string }[] }[] }
 
 export default function LearnPage() {
@@ -75,8 +77,12 @@ export default function LearnPage() {
           {lesson && (<>
             <h2 className="text-xl font-bold">{lesson.title}</h2>
             {lesson.body && <p className="whitespace-pre-wrap">{lesson.body}</p>}
-            {lesson.media_url && (lesson.type === 'video' ? <video controls className="w-full" src={lesson.media_url} />
-              : <a className="btn btn-secondary btn-sm" href={lesson.media_url} target="_blank" rel="noopener noreferrer">Open the PDF (link valid 5 minutes)</a>)}
+            {lesson.type === 'video' && lesson.media_url && <video controls className="w-full" src={lesson.media_url} />}
+            {lesson.pdf_download && (<div className="space-y-1">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => run(() => saveFile(lesson.pdf_download!, `${lesson.title.replace(/[^\w-]+/g, '-').slice(0, 60)}.pdf`))}>
+                Download the PDF</button>
+              {lesson.watermark && <p className="text-xs muted">{lesson.watermark}</p>}
+            </div>)}
             {lesson.completed_at ? <p className="text-sm muted">Completed.</p>
               : lesson.type !== 'video' && <button type="button" className="btn" onClick={complete}>Mark complete</button>}
           </>)}
