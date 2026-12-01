@@ -48,6 +48,8 @@ export const SETTINGS: SettingDef[] = [
   { key: 'quantity_tolerance_bps', category: 'operational', source: 'B7', validate: int(0, 10000) },
   { key: 'invoice_due_days', category: 'financial', source: 'B8', validate: int(1, 180) },
   { key: 'overdue_restriction_days', category: 'financial', source: 'B8', validate: int(1, 365) },
+  // B8 automation (P1): seeded OFF by migration 20261209100000 until COSMY Group approves B8 (CA). Reminders run regardless.
+  { key: 'overdue_auto_restriction_enabled', category: 'financial', source: 'B8 (§9.10 ladder, P1)', validate: bool },
   { key: 'b9_director_threshold_paise', category: 'financial', source: 'B9', validate: paise },
   { key: 'appeal_window_days', category: 'operational', source: 'B10', validate: int(1, 90) },
   { key: 'deal_claim_window_days', category: 'operational', source: 'B24', validate: int(1, 90) },

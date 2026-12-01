@@ -62,6 +62,7 @@ import { AdminFinanceController, CommissionFinanceController } from './modules/c
 import { FinanceService } from './modules/commission/finance.service';
 import { FinanceActions } from './modules/commission/finance-actions';
 import { ReconciliationService } from './modules/commission/reconciliation.service';
+import { OverdueLadderService } from './modules/commission/overdue-ladder.service';
 import { AcademyActions } from './modules/academy/academy-actions';
 import { AcademyAdminService } from './modules/academy/academy-admin.service';
 import { AcademyController, AdminAcademyController, PublicCertificatesController } from './modules/academy/academy.controller';
@@ -138,6 +139,7 @@ export class AppModule {
         FinanceService,
         FinanceActions,
         ReconciliationService,
+        OverdueLadderService,
         DisputesService,
         DisputeActions,
         ReportsService,

@@ -1351,6 +1351,22 @@ model CommissionInvoiceCounter {
   @@map("commission_invoice_counters")
 }
 
+/// B8 overdue ladder (§9.10): one row per invoice and stage (d0, d7, d15, restricted), so each notice is sent once. Append-only.
+model CommissionOverdueNotice {
+  id                String   @id @db.Uuid
+  invoiceId         String   @map("invoice_id") @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  stage             String
+  daysOverdue       Int      @map("days_overdue")
+  outstandingPaise  BigInt   @map("outstanding_paise")
+  notificationCount Int      @default(0) @map("notification_count")
+  at                DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([invoiceId, stage], map: "commission_overdue_notices_once")
+  @@index([orgId, at], map: "commission_overdue_notices_org_idx")
+  @@map("commission_overdue_notices")
+}
+
 model CommissionInvoice {
   id                  String    @id @default(uuid(7)) @db.Uuid
   orgId               String    @map("org_id") @db.Uuid

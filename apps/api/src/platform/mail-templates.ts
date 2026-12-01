@@ -188,6 +188,21 @@ const TEMPLATES: Record<string, Renderer> = {
       'The tax invoice is issued by COSMY Group\'s invoicing entity. Pay by bank transfer and quote the invoice number; payments are recorded and verified by COSMY Group Finance.'],
     action: { label: 'View commission and billing', url: `${base}/billing` },
   }),
+  // B8 overdue ladder (§9.10): reminders at D+0, D+7, D+15; restriction of new offers and deals at the B8 day.
+  commission_overdue_reminder: (d, base, t) => ({
+    subject: `Commission invoice ${need(d, 'invoice_no', t)} is overdue`,
+    heading: 'A commission invoice is overdue',
+    paragraphs: [`Commission invoice ${need(d, 'invoice_no', t)} was due on ${need(d, 'due_date', t)} and ${rupees(need(d, 'outstanding', t))} is still outstanding (${need(d, 'days_overdue', t)} days overdue).`,
+      `If it stays unpaid, new offers and deals may be restricted at ${need(d, 'restriction_days', t)} days overdue. Existing deals are never affected.`],
+    action: { label: 'View commission and billing', url: `${base}/billing` },
+  }),
+  commission_overdue_restricted: (d, base, t) => ({
+    subject: 'New offers and deals are restricted',
+    heading: 'Your organization is restricted for overdue commission',
+    paragraphs: [`Commission invoice ${need(d, 'invoice_no', t)} is ${need(d, 'days_overdue', t)} days overdue with ${rupees(need(d, 'outstanding', t))} outstanding. New offers and deals are restricted until COSMY Group reinstates your organization.`,
+      'Deals already in progress continue as normal. Pay the invoice and contact COSMY Group Finance.'],
+    action: { label: 'View commission and billing', url: `${base}/billing` },
+  }),
   commission_payment_verified: (d, base, t) => ({
     subject: 'Commission payment received',
     heading: 'Your commission payment has been verified',

@@ -14,6 +14,7 @@ export const JOB_QUEUES = [
   'claim-window-close', // hourly: completion check of quantity_final deals (§9.7); deadlines never accrue anything
   'send-notification-email', // every minute: retries due e-mails and recovers stale claims (§16.9); first attempt is on the event
   'commission-reconciliation', // nightly: R1–R5 (§9.8 (d), §9.12); any difference raises a high flag, nothing is auto-corrected
+  'commission-overdue-ladder', // daily: B8 ladder — reminders D+0/D+7/D+15 once each; restriction at the B8 day only if enabled (seeded off)
   'dispute-deadlines', // hourly: SLA breach, evidence overdue (P-05), missed party response (P-04) — flags only, never a decision (AUD-03)
   'dispute-close', // hourly: resolved disputes past the B10 appeal window close; holds are released
   'integrity-nightly', // nightly: R1–R5, D1–D3 and mass balance together (§16.9, §19.6 criterion 5); flags only, nothing auto-corrected
@@ -36,6 +37,7 @@ export const JOB_SCHEDULES: Record<JobQueue, string> = {
   'deal-non-response': '10 2 * * *', // 02:10 IST
   'send-notification-email': '* * * * *', // every minute
   'commission-reconciliation': '15 3 * * *', // 03:15 IST, in the nightly integrity window
+  'commission-overdue-ladder': '0 9 * * *', // 09:00 IST, business hours for the reminder e-mails
   'dispute-deadlines': '40 * * * *', // hourly
   'dispute-close': '45 * * * *', // hourly
   'integrity-nightly': '30 3 * * *', // 03:30 IST, after the reconciliation and mass-balance runs

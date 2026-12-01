@@ -317,6 +317,64 @@ describe('M5 lifecycle alignment (L-02)', () => {
   });
 });
 
+describe('B8 overdue-commission ladder (§9.10, P1 automation)', () => {
+  it('reminders are sent once per stage; restriction stays manual until enabled, then restricts new activity only and is audited', async () => {
+    const { OverdueLadderService } = await import('../src/modules/commission/overdue-ladder.service');
+    const { MailService } = await import('../src/platform/mail.service');
+    const ladder = ctx.app.get(OverdueLadderService);
+    const mail = ctx.app.get(MailService);
+    const { buyer, dealId } = await accrued();
+    const inv = await issuedInvoice(buyer);
+    const setDue = async (daysAgo: number) => {
+      await ctx.owner.$executeRawUnsafe(`ALTER TABLE commission_invoices DISABLE TRIGGER USER`);
+      try {
+        await ctx.owner.commissionInvoice.update({ where: { id: inv.id }, data: { dueDate: new Date(Date.now() - daysAgo * 86400_000) } });
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`ALTER TABLE commission_invoices ENABLE TRIGGER USER`);
+      }
+    };
+    // 16 days overdue on the first run: one reminder (the d15 stage), not three.
+    await setDue(16);
+    await ladder.run(new Date());
+    expect((await ctx.owner.commissionOverdueNotice.findMany({ where: { invoiceId: inv.id } })).map((n) => n.stage)).toEqual(['d15']);
+    await ladder.run(new Date()); // idempotent
+    expect(await ctx.owner.commissionOverdueNotice.count({ where: { invoiceId: inv.id } })).toBe(1);
+    await mail.runDelivery(new Date());
+    const owner = mail.lastTo(t.buyerOwner.email.toLowerCase(), 'commission_overdue_reminder');
+    expect([owner?.data.invoice_no, owner?.data.days_overdue]).toEqual([inv.number, '16']);
+    await expect(ctx.appDb.commissionOverdueNotice.deleteMany({ where: { invoiceId: inv.id } })).rejects.toThrow();
+
+    // Past the B8 day with automatic restriction OFF (seeded): only a candidate flag; the org stays active.
+    await setDue(31);
+    const off = await ladder.run(new Date());
+    expect(off.auto_restriction).toBe(false);
+    expect((await ctx.owner.organization.findUniqueOrThrow({ where: { id: t.buyer.id } })).status).toBe('active');
+    expect(await ctx.owner.fraudFlag.count({ where: { ruleCode: 'commission_overdue_restriction_candidate', resourceId: t.buyer.id, status: 'open' } })).toBe(1);
+
+    // Enabled (a COSMY decision through a settings change): the org is restricted for NEW offers and deals; the existing deal is untouched.
+    const dealBefore = await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: dealId } });
+    await setSetting('overdue_auto_restriction_enabled', true);
+    try {
+      const on = await ladder.run(new Date());
+      expect(on.restricted).toBeGreaterThanOrEqual(1);
+      expect((await ctx.owner.organization.findUniqueOrThrow({ where: { id: t.buyer.id } })).status).toBe('restricted');
+      expect((await ctx.owner.dealPass.findUniqueOrThrow({ where: { id: dealId } })).status).toBe(dealBefore.status);
+      expect(await ctx.owner.auditLog.count({ where: { resourceType: 'organization', resourceId: t.buyer.id, actorUserId: null,
+        reason: { startsWith: 'B8 automatic restriction' } } })).toBe(1);
+      expect(await ctx.owner.fraudFlag.count({ where: { ruleCode: 'commission_overdue_auto_restricted', resourceId: t.buyer.id } })).toBe(1);
+      await ladder.run(new Date()); // never twice
+      expect(await ctx.owner.commissionOverdueNotice.count({ where: { invoiceId: inv.id, stage: 'restricted' } })).toBe(1);
+      await mail.runDelivery(new Date());
+      expect(mail.lastTo(t.buyerOwner.email.toLowerCase(), 'commission_overdue_restricted')?.data.invoice_no).toBe(inv.number);
+    } finally {
+      // Staff reinstate (single step with a reason) and the setting returns to its seeded value for the other tests.
+      expect((await post(t.compliance, `/admin/orgs/${t.buyer.id}/reinstate`, { reason: 'Synthetic: test reinstatement after B8 check' })).status).toBe(200);
+      await setSetting('overdue_auto_restriction_enabled', false);
+      await setDue(-15);
+    }
+  });
+});
+
 describe('M5 controls', () => {
   it('participants cannot reach finance administration; internal obligations are never invoiced (database trigger)', async () => {
     const r = await http(ctx).get(`${API}/admin/commission/invoices`).set(B(t));

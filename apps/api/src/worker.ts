@@ -15,6 +15,7 @@ import { loadConfig } from './platform/config';
 import { JobsService } from './platform/jobs.service';
 import { MailService } from './platform/mail.service';
 import { ReconciliationService } from './modules/commission/reconciliation.service';
+import { OverdueLadderService } from './modules/commission/overdue-ladder.service';
 import { DisputesService } from './modules/disputes/disputes.service';
 import { IntegrityService } from './modules/reporting/integrity.service';
 import { AcademyService } from './modules/academy/academy.service';
@@ -46,6 +47,7 @@ async function main(): Promise<void> {
       return { ok: r.ok, obligations: r.obligations, r1: r.r1_failures.length, r2: r.r2_failures.length, r3: r.r3_failures.length,
         r5: r.r5_failures.length, r4_difference: r.r4.difference };
     },
+    'commission-overdue-ladder': () => app.get(OverdueLadderService).run(new Date()),
     'dispute-deadlines': () => app.get(DisputesService).runDeadlines(new Date()),
     'dispute-close': () => app.get(DisputesService).runClose(new Date()),
     'integrity-nightly': () => app.get(IntegrityService).run(),
