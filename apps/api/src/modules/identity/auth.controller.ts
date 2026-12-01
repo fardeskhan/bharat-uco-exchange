@@ -24,6 +24,7 @@ const StepUpBody = z.object({ password: z.string().min(1).max(200), totp_code: z
 const MfaEnableBody = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();
 const ForgotBody = z.object({ email: zEmail }).strict();
 const ResetBody = z.object({ token: z.string().min(10).max(200), password: zPassword }).strict();
+const ChangeBody = z.object({ current_password: z.string().min(1).max(200), new_password: zPassword }).strict();
 // Mobile OTP: India-only numbers (+91, TM-T11); the Turnstile token is needed only past the CAPTCHA threshold.
 export const OtpRequestBody = z.object({ mobile: zMobile, captcha_token: z.string().min(1).max(2048).optional() }).strict();
 export const OtpVerifyBody = z.object({ challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/, 'The code has 6 digits') }).strict();
@@ -94,6 +95,13 @@ export class AuthController {
   async forgot(@Body() body: unknown, @Req() req: AppRequest) {
     await this.auth.forgotPassword(parseBody(ForgotBody, body).email, req);
     return { message: 'If an account exists for this email, a reset link has been sent.' };
+  }
+
+  /** Signed-in password change; the one route (besides sign-out, 2FA enrolment and own profile) open while a change is required. */
+  @AllowUnverified() @RateLimit('auth') @Post('password/change') @HttpCode(200)
+  async change(@Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) {
+    const b = parseBody(ChangeBody, body);
+    return this.auth.changePassword(auth.userId, auth.sessionId, b.current_password, b.new_password, req);
   }
 
   @Public() @RateLimit('auth') @Post('password/reset') @HttpCode(200)

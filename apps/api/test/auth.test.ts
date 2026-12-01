@@ -5,6 +5,33 @@ let ctx: TestCtx;
 beforeAll(async () => { ctx = await startApp(); });
 afterAll(async () => { await ctx.close(); });
 
+describe('Forced password change for an account provisioned with an initial password (§16.5)', () => {
+  it('only securing routes work until the password is changed; the change re-checks the old one, revokes other sessions and is audited', async () => {
+    const email = await register(ctx, uniqueEmail('forced'));
+    const other = await login(ctx, email); // a second device, signed in before the change
+    const s = await login(ctx, email);
+    const user = await ctx.owner.user.update({ where: { email }, data: { passwordChangeRequired: true } });
+    const get = (p: string, t = s.token) => http(ctx).get(`/api/v1${p}`).set({ Authorization: `Bearer ${t}` });
+    const post = (p: string, body: object, t = s.token) => http(ctx).post(`/api/v1${p}`).set({ Authorization: `Bearer ${t}` }).set('x-test-client-ip', ip()).send(body);
+    expect((await get('/me')).body.password_change_required).toBe(true);
+    expect((await get('/me/sessions')).status).toBe(200);
+    const blocked = await get('/academy/enrollments');
+    expect([blocked.status, blocked.body.error.code]).toEqual([403, 'PASSWORD_CHANGE_REQUIRED']);
+    expect((await post('/auth/password/change', { current_password: 'not-the-password-1', new_password: 'a-brand-new-pass-77' })).body.error.code).toBe('INVALID_CREDENTIALS');
+    expect((await post('/auth/password/change', { current_password: PASSWORD, new_password: PASSWORD })).status).toBe(400);
+    expect((await post('/auth/password/change', { current_password: PASSWORD, new_password: 'short' })).status).toBe(400);
+    const ok = await post('/auth/password/change', { current_password: PASSWORD, new_password: 'a-brand-new-pass-77' });
+    expect([ok.status, ok.body.changed]).toEqual([200, true]);
+    expect((await get('/me')).body.password_change_required).toBe(false);
+    expect((await get('/academy/enrollments')).status).toBe(200); // this session continues
+    expect((await get('/me', other.token)).status).toBe(401); // the other device is signed out
+    await expect(login(ctx, email)).rejects.toThrow(/login failed 401/);
+    expect((await login(ctx, email, 'a-brand-new-pass-77')).token).toBeTruthy();
+    expect(await ctx.owner.auditLog.count({ where: { action: 'user.password_changed', resourceId: user.id } })).toBe(1);
+    expect(ctx.mail.lastTo(email, 'password_changed')).toBeDefined();
+  });
+});
+
 describe('Authentication (v3.2 §11.1, §13.2, §16.5)', () => {
   it('F-01: registering an existing email gives the same generic response, no second account, email to the owner', async () => {
     const email = await register(ctx);

@@ -19,6 +19,8 @@ export interface Me {
   mobile_verified?: boolean;
   mfa_enabled?: boolean;
   session_mfa_verified?: boolean;
+  /** An initial password must be replaced before anything else (the API refuses other routes until then). */
+  password_change_required?: boolean;
   platform_roles: string[];
   organizations: Membership[];
 }
@@ -72,6 +74,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     reset();
     if (!PUBLIC_PATHS.includes(pathRef.current) && !pathRef.current.startsWith('/verify/')) router.push('/login');
   }), [reset, router]);
+
+  // A forced password change comes first, whichever page the user opened (sign-out and settings stay reachable for 2FA).
+  useEffect(() => {
+    if (state.me?.password_change_required && !['/change-password', '/settings'].includes(pathname)) router.push('/change-password');
+  }, [state.me, pathname, router]);
 
   const signOut = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);

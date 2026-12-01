@@ -24,6 +24,9 @@ model User {
   mobileE164       String?   @map("mobile_e164")
   mobileVerifiedAt DateTime? @map("mobile_verified_at") @db.Timestamptz(6)
   passwordHash     String    @map("password_hash")
+  /// Set for an account provisioned with an initial password: every route except sign-out, 2FA enrolment, own profile and the
+  /// change itself is refused until the user sets a new password.
+  passwordChangeRequired Boolean @default(false) @map("password_change_required")
   totpSecretEnc    String?   @map("totp_secret_enc")
   totpEnabledAt    DateTime? @map("totp_enabled_at") @db.Timestamptz(6)
   // IMPL-27: the last TOTP time-step that authenticated; a code is accepted only for a strictly newer step.

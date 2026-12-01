@@ -53,6 +53,11 @@ export class AuthGuard implements CanActivate {
     if (user.status === 'pending_verification' && !meta<boolean>(this.reflector, ALLOW_UNVERIFIED_KEY, ctx)) {
       throw new AppError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email address before doing this.');
     }
+    // Initial password: only the routes that let the user secure the account (the same narrow set allowed before e-mail
+    // verification: sign-out, 2FA enrolment, own profile and sessions) and the password change itself.
+    if (user.passwordChangeRequired && !meta<boolean>(this.reflector, ALLOW_UNVERIFIED_KEY, ctx)) {
+      throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Set a new password before continuing.');
+    }
     await this.limiter.hit(`user:${user.id}`, this.config.RATE_LIMIT_USER_PER_MIN);
 
     req.auth = {

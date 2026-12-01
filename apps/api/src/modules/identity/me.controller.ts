@@ -87,6 +87,7 @@ export class MeController {
       mobile: user.mobileE164,
       mobile_verified: Boolean(user.mobileE164 && user.mobileVerifiedAt),
       mfa_enabled: Boolean(user.totpEnabledAt),
+      password_change_required: user.passwordChangeRequired,
       session_mfa_verified: auth.mfaVerified,
       platform_roles: staffRoles.map((r) => r.code),
       organizations: memberships.map((m) => ({

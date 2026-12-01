@@ -327,7 +327,7 @@ export class AuthService {
       const used = await tx.userToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
       if (used.count !== 1) throw new AppError(400, 'INVALID_TOKEN', 'This link is invalid or has expired.');
       const user = await tx.user.findUniqueOrThrow({ where: { id: row.userId } });
-      await tx.user.update({ where: { id: user.id }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null,
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null, passwordChangeRequired: false,
         status: user.status === 'locked' ? 'active' : user.status } });
       await this.revokeAllSessions(tx, user.id, 'password_reset');
       await this.audit.write(tx, { action: 'user.password_reset', resourceType: 'user', resourceId: user.id, actorUserId: user.id,
@@ -335,6 +335,29 @@ export class AuthService {
     });
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: row.userId } });
     await this.mail.send({ to: user.email, template: 'password_changed', data: {} });
+  }
+
+  /**
+   * POST /auth/password/change (signed in): the current password is re-checked; the new one must differ. Every other session of
+   * the user is revoked (this one stays), the forced-change flag is cleared, a "password changed" notice is sent, and it is audited.
+   */
+  async changePassword(userId: string, sessionId: string, current: string, next: string, req: AppRequest): Promise<{ changed: true }> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!(await argon2.verify(user.passwordHash, current).catch(() => false))) {
+      throw new AppError(400, 'INVALID_CREDENTIALS', 'The current password is not correct.');
+    }
+    if (await argon2.verify(user.passwordHash, next).catch(() => false)) {
+      throw Errors.validation({ new_password: 'Choose a password different from the current one' });
+    }
+    const passwordHash = await argon2.hash(next, ARGON_OPTS);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, passwordChangeRequired: false } });
+      await tx.userSession.updateMany({ where: { userId, revokedAt: null, NOT: { id: sessionId } }, data: { revokedAt: new Date(), revokeReason: 'password_changed' } });
+      await this.audit.write(tx, { action: 'user.password_changed', resourceType: 'user', resourceId: userId, actorUserId: userId,
+        before: { password_change_required: user.passwordChangeRequired }, after: { password_change_required: false, other_sessions_revoked: true } }, req);
+    });
+    await this.mail.send({ to: user.email, template: 'password_changed', data: {} });
+    return { changed: true };
   }
 
   // ───────── helpers ─────────
