@@ -52,6 +52,7 @@ export function DisputesConsole({ roles }: { roles: string[] }) {
     if (v('quality_outcome')) effects.quality_outcome = v('quality_outcome');
     if (v('corrected_qty_kg')) effects.corrected_qty_kg = v('corrected_qty_kg');
     if (v('settlement_resolution')) effects.settlement_resolution = v('settlement_resolution');
+    if (v('cross_lot_id')) effects.cross_lot = { lot_id: v('cross_lot_id'), reason: v('cross_lot_reason'), inspection_evidence_ref: v('cross_lot_evidence') || null };
     const refs = f.getAll('evidence_refs').map(String);
     const body = { outcome: v('outcome') || undefined, rationale: v('rationale'), evidence_refs: refs, effects, reason: v('reason'),
       ...(appeal ? { decision: v('decision') } : {}) };
@@ -67,7 +68,12 @@ export function DisputesConsole({ roles }: { roles: string[] }) {
         {x.category === 'quality' && <select className="input" name="quality_outcome" aria-label="Quality outcome" defaultValue="">
           <option value="">Quality outcome…</option><option value="accepted">Accepted</option><option value="adjusted">Adjusted</option><option value="rejected">Rejected</option></select>}
       </>}
-      {x.subject_type === 'collection' && <input className="input" name="corrected_qty_kg" inputMode="decimal" placeholder="Corrected quantity, kg" aria-label="Corrected quantity" />}
+      {x.subject_type === 'collection' && <>
+        <input className="input" name="corrected_qty_kg" inputMode="decimal" placeholder="Corrected quantity, kg" aria-label="Corrected quantity" />
+        <input className="input" name="cross_lot_id" placeholder="Cross-lot: lot id L2 (only if the receiving lot is short)" aria-label="Cross-lot lot id" />
+        <input className="input" name="cross_lot_reason" placeholder="Why this lot was chosen" aria-label="Cross-lot reason" />
+        <input className="input" name="cross_lot_evidence" placeholder="Stock-count evidence id (other storage location)" aria-label="Cross-lot inspection evidence" />
+      </>}
       {x.subject_type === 'settlement' && <select className="input" name="settlement_resolution" aria-label="Settlement" required>
         <option value="confirm">Confirm the reported settlement</option><option value="void">Void the reported settlement</option></select>}
     </div>);

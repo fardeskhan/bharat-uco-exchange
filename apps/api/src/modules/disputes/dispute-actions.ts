@@ -22,6 +22,7 @@ const EffectsSchema = z.object({
   determination: z.object({ final_qty_kg: kg, dispatched_qty_kg: kg.nullable().optional(), received_qty_kg: kg.nullable().optional() }).strict().nullable().optional(),
   quality_outcome: z.enum(['accepted', 'adjusted', 'rejected']).nullable().optional(),
   corrected_qty_kg: kg.nullable().optional(),
+  cross_lot: z.object({ lot_id: uuid, reason: z.string().trim().min(5).max(500), inspection_evidence_ref: uuid.nullable().optional() }).strict().nullable().optional(),
   settlement_resolution: z.enum(['confirm', 'void']).nullable().optional(),
 }).strict();
 const Resolve = z.object({ dispute_id: uuid, outcome: z.enum(OUTCOMES), rationale: z.string().trim().min(10).max(4000),

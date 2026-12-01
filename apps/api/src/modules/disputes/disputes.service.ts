@@ -35,6 +35,8 @@ export interface Effects {
   determination?: { final_qty_kg: string; dispatched_qty_kg?: string | null; received_qty_kg?: string | null } | null;
   quality_outcome?: 'accepted' | 'adjusted' | 'rejected' | null;
   corrected_qty_kg?: string | null;
+  /** §10.5: the remainder a short receiving lot cannot cover, taken from another lot of the same aggregator. */
+  cross_lot?: { lot_id: string; reason: string; inspection_evidence_ref?: string | null } | null;
   settlement_resolution?: 'confirm' | 'void' | null;
 }
 
@@ -411,16 +413,46 @@ export class DisputesService {
     const newG = outcome === 'voided' ? 0n : kgToGrams(e.corrected_qty_kg ?? current.qtyKg.toFixed(3));
     if (outcome !== 'voided' && newG <= 0n) throw Errors.validation({ 'effects.corrected_qty_kg': 'More than 0 (void the record instead)' });
     let lossG = 0n;
+    let sameLotG = 0n;
+    let crossG = 0n;
+    let crossLot: { id: string; reason: string; evidence: string | null } | null = null;
+    if (e.cross_lot && !(receipt && newG < oldG)) {
+      throw Errors.business('CROSS_LOT_NOT_APPLICABLE', 'A cross-lot adjustment only covers a downward correction of oil already received (cross-lot gains are not allowed, §10.5).');
+    }
     if (receipt && newG < oldG) {
       const lot = await tx.inventoryLot.findUniqueOrThrow({ where: { id: receipt.lotId } });
       const avail = kgToGrams(lot.qtyAvailable.toFixed(3));
       const dec = oldG - newG;
-      lossG = dec > avail ? dec - avail : 0n;
-      if (lossG > 0n && !(await tx.disputeNotice.count({ where: { disputeId: d.id, proposedTreatment: 'collection_loss' } }))) {
-        throw Errors.business('AGGREGATOR_NOTICE_REQUIRED', 'The lot is short: a collection loss needs an aggregator treatment notice first (§10.5, P-06).');
+      sameLotG = dec > avail ? avail : dec;
+      const rest = dec - sameLotG;
+      if (e.cross_lot) {
+        // §10.5 "Cross-lot adjustment": L2 of the same aggregator org, active or quarantined, with enough available; a different storage
+        // location needs a stock-count or inspection evidence reference; the proposal records why L2 was chosen. Notice first (P-06).
+        if (rest === 0n) throw Errors.business('CROSS_LOT_NOT_NEEDED', 'The receiving lot covers the whole correction; no cross-lot adjustment is needed.');
+        if (!(await tx.disputeNotice.count({ where: { disputeId: d.id, proposedTreatment: 'cross_lot' } }))) {
+          throw Errors.business('AGGREGATOR_NOTICE_REQUIRED', 'A cross-lot adjustment needs an aggregator treatment notice first (§10.5, P-06).');
+        }
+        const l2 = await tx.inventoryLot.findUnique({ where: { id: e.cross_lot.lot_id } });
+        if (!l2 || l2.id === lot.id) throw Errors.validation({ 'effects.cross_lot.lot_id': 'Another lot of the same aggregator' });
+        if (l2.orgId !== lot.orgId) throw Errors.business('CROSS_ORG_CORRECTION', 'A cross-lot adjustment never moves stock between organizations (XLOT-04).');
+        if (!['active', 'quarantined'].includes(l2.status)) throw Errors.business('LOT_NOT_ELIGIBLE', `Lot ${l2.lotCode} is ${l2.status}.`);
+        if (kgToGrams(l2.qtyAvailable.toFixed(3)) < rest) throw Errors.business('CROSS_LOT_INSUFFICIENT', `Lot ${l2.lotCode} does not have ${gramsToKg(rest)} kg available.`);
+        const evidence = e.cross_lot.inspection_evidence_ref ?? null;
+        if (l2.storageLocationId !== lot.storageLocationId) {
+          if (!evidence) throw Errors.business('INSPECTION_EVIDENCE_REQUIRED', 'Lots at different storage locations need a stock-count or inspection evidence reference (§10.5).');
+          const known = await tx.disputeEvidence.count({ where: { disputeId: d.id, OR: [{ id: evidence }, { fileId: evidence }] } });
+          if (!known && !d.evidenceRefs.includes(evidence)) throw Errors.business('EVIDENCE_REFERENCE_UNKNOWN', 'The inspection evidence must be on this dispute.');
+        }
+        crossG = rest;
+        crossLot = { id: l2.id, reason: e.cross_lot.reason, evidence };
+      } else {
+        lossG = rest;
+        if (lossG > 0n && !(await tx.disputeNotice.count({ where: { disputeId: d.id, proposedTreatment: 'collection_loss' } }))) {
+          throw Errors.business('AGGREGATOR_NOTICE_REQUIRED', 'The lot is short: a collection loss needs an aggregator treatment notice first (§10.5, P-06).');
+        }
       }
     }
-    return { current, receipt, oldG, newG, lossG };
+    return { current, receipt, oldG, newG, lossG, sameLotG, crossG, crossLot };
   }
 
   /** Executes an approved resolution or a changed appeal decision. Returns what was done (stored on the dispute). */
@@ -485,7 +517,7 @@ export class DisputesService {
     checkerId: string, req?: AppRequest) {
     const r = await this.collections.lock(tx, d.subjectId);
     const plan = await this.collectionPlan(tx, d, outcome, e);
-    const { current, receipt, oldG, newG, lossG } = plan;
+    const { current, receipt, oldG, newG, lossG, sameLotG, crossG, crossLot } = plan;
     const done: Record<string, unknown> = {};
     let correctionId: string;
     if (outcome === 'voided') {
@@ -512,10 +544,16 @@ export class DisputesService {
         await this.inventory.apply(tx, receipt.lotId, 'adjust_gain', gramsToKg(newG - oldG), checkerId, { ...meta, reason_code: 'collection_understated', reason: rationale }, req);
         done.adjust_gain_kg = gramsToKg(newG - oldG);
       } else {
-        const sameLot = oldG - newG - lossG;
-        if (sameLot > 0n) {
-          await this.inventory.apply(tx, receipt.lotId, 'adjust_loss', gramsToKg(sameLot), checkerId, { ...meta, reason_code: 'collection_overstated', reason: rationale }, req);
-          done.adjust_loss_kg = gramsToKg(sameLot);
+        if (sameLotG > 0n) {
+          await this.inventory.apply(tx, receipt.lotId, 'adjust_loss', gramsToKg(sameLotG), checkerId, { ...meta, reason_code: 'collection_overstated', reason: rationale }, req);
+          done.adjust_loss_kg = gramsToKg(sameLotG);
+        }
+        if (crossG > 0n && crossLot) {
+          // The movement keeps R as the record, R′ as the correction and L1 as the origin; the lot adjusted is L2 (§10.5 provenance table).
+          await this.inventory.apply(tx, crossLot.id, 'adjust_loss', gramsToKg(crossG), checkerId, { ...meta, correction_kind: 'cross_lot',
+            reason_code: 'collection_overstated', reason: `${rationale} — L2 chosen: ${crossLot.reason}`,
+            evidence_refs: crossLot.evidence ? [...new Set([...evidenceRefs, crossLot.evidence])] : evidenceRefs }, req);
+          done.cross_lot = { lot_id: crossLot.id, qty_kg: gramsToKg(crossG) };
         }
         if (lossG > 0n) {
           const lot = await tx.inventoryLot.findUniqueOrThrow({ where: { id: receipt.lotId } });

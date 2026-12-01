@@ -251,6 +251,49 @@ describe('M6 collection dispute: §10.4 correction and §10.5 inventory', () => 
     expect(await ctx.owner.disputeNotice.count({ where: { disputeId: c.disputeId, proposedTreatment: 'collection_loss' } })).toBe(1);
     expect(await ctx.owner.fraudFlag.count({ where: { ruleCode: 'collection_overstatement', resourceId: c.requestId } })).toBe(1);
   });
+
+  it('cross-lot (§10.5): the short remainder comes from another lot of the same aggregator, after a cross-lot notice, with inspection evidence across locations', async () => {
+    const c = await receivedRecord('100.000');
+    // Reserve 95 kg of L1 so it is short.
+    const o = await http(ctx).post(`${API}/offers`).set(S(t)).send({ lot_id: c.lotId, qty_offered: '95', indicative_price_paise_per_kg: '6000',
+      quality: { ffa_max_pct: '5.0' }, delivery_terms: 'Ex works', valid_until: new Date(Date.now() + 7 * 86400_000).toISOString() });
+    await http(ctx).post(`${API}/offers/${o.body.id}/publish`).set(S(t));
+    const dp = await http(ctx).post(`${API}/deals`).set(B(t)).set('Idempotency-Key', crypto.randomUUID()).send({ offer_id: o.body.id, qty_kg: '95',
+      price_paise_per_kg: '6000', terms: { quality: { ffa_max_pct: '5.0' }, delivery: { incoterm: 'ex_works' } } });
+    for (const who of [B(t), S(t)]) {
+      await http(ctx).post(`${API}/deals/${dp.body.deal_id}/accept`).set(who).set('Idempotency-Key', crypto.randomUUID())
+        .send({ version_id: dp.body.version_id, content_hash: dp.body.content_hash });
+    }
+    // L2 at another storage location of the same aggregator, holding 50 kg.
+    const st = await http(ctx).post(`${API}/storage-locations`).set(S(t)).send({ name: 'Synthetic Depot Two', address: '2 Synthetic Road', pincode: '431001',
+      capacity_kg: '5000', ownership: 'own' });
+    const l2 = await http(ctx).post(`${API}/lots`).set(S(t)).set('Idempotency-Key', crypto.randomUUID()).send({ storage_location_id: st.body.id, uco_grade: 'A' });
+    const r2 = await confirmedRecord(ctx, t, '50.000');
+    expect((await http(ctx).post(`${API}/lots/${l2.body.id}/receive`).set(S(t)).set('Idempotency-Key', crypto.randomUUID()).send({ record_ids: [r2.rid] })).status).toBe(201);
+    await claimed(c.disputeId);
+    const body = (extra: object = {}) => ({ outcome: 'adjusted', rationale: 'Only 60 kg was collected.', evidence_refs: [c.file],
+      effects: { corrected_qty_kg: '60', cross_lot: { lot_id: l2.body.id, reason: 'Same aggregator, nearest depot with stock', ...extra } }, reason: 'Cross-lot correction' });
+    expect((await staff(t.compliance, `/admin/disputes/${c.disputeId}/propose`, body())).body.error.code).toBe('AGGREGATOR_NOTICE_REQUIRED');
+    await staff(t.compliance, `/admin/disputes/${c.disputeId}/aggregator-notice`, { proposed_treatment: 'cross_lot', notice: 'We intend to take 35 kg from lot L2.' });
+    const count = await evidenceFile(ctx, t.aggOwner, t.agg.id);
+    await http(ctx).post(`${API}/disputes/${c.disputeId}/evidence`).set(S(t)).send({ comment: 'Stock count at depot two (synthetic).', evidence_file_ids: [count] });
+    expect((await staff(t.compliance, `/admin/disputes/${c.disputeId}/propose`, body())).body.error.code).toBe('INSPECTION_EVIDENCE_REQUIRED');
+    const p = await staff(t.compliance, `/admin/disputes/${c.disputeId}/propose`, body({ inspection_evidence_ref: count }));
+    expect(p.status, JSON.stringify(p.body)).toBe(202);
+    const ok = await approve(p.body.id);
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const corr = await ctx.owner.collectionRecord.findFirstOrThrow({ where: { supersedesId: c.rid } });
+    const same = await ctx.owner.inventoryMovement.findFirstOrThrow({ where: { lotId: c.lotId, type: 'adjust_loss' } });
+    const cross = await ctx.owner.inventoryMovement.findFirstOrThrow({ where: { lotId: l2.body.id, type: 'adjust_loss' } });
+    expect([same.correctionKind, same.qtyKg.toFixed(3)]).toEqual(['same_lot', '5.000']);
+    expect([cross.correctionKind, cross.qtyKg.toFixed(3), cross.correctionOriginLotId, cross.collectionRecordId, cross.correctionRecordId, cross.disputeId,
+      cross.adminActionId, cross.evidenceRefs.includes(count)]).toEqual(['cross_lot', '35.000', c.lotId, c.rid, corr.id, c.disputeId, p.body.id, true]);
+    expect((await ctx.owner.inventoryLot.findUniqueOrThrow({ where: { id: l2.body.id } })).qtyAvailable.toFixed(3)).toBe('15.000');
+    expect(await ctx.owner.collectionLoss.count({ where: { disputeId: c.disputeId } })).toBe(0);
+    // It appears in the collection-corrections report as its own line (never netted).
+    const rep = await http(ctx).get(`${API}/admin/reports/collection-corrections`).set({ Authorization: `Bearer ${t.sa.token}` });
+    expect(rep.body.rows.some((x: { correction_kind: string; dispute_id: string }) => x.correction_kind === 'cross_lot' && x.dispute_id === c.disputeId)).toBe(true);
+  });
 });
 
 describe('M6 deadlines and database controls', () => {
