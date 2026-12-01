@@ -69,6 +69,7 @@ import { AcademyController, AdminAcademyController, PublicCertificatesController
 import { AcademyService } from './modules/academy/academy.service';
 import { AcademyPaymentsController, AcademyWebhookController, AdminAcademyPaymentsController } from './modules/academy-payments/academy-payments.controller';
 import { AcademyPaymentsService } from './modules/academy-payments/academy-payments.service';
+import { SettlementImportService } from './modules/academy-payments/settlement-import.service';
 import { AcademyGatewayProvider } from './modules/academy-payments/gateway';
 import { IntegrityService } from './modules/reporting/integrity.service';
 import { AdminAuditController, AdminReportsController } from './modules/reporting/reports.controller';
@@ -148,6 +149,7 @@ export class AppModule {
         AcademyService,
         AcademyAdminService,
         AcademyPaymentsService,
+        SettlementImportService,
         AcademyActions,
         DeterminationService,
         VersionHashService,

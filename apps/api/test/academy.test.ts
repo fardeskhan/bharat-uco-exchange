@@ -486,3 +486,33 @@ describe('Academy authoring: editing, ordering, question replacement, publicatio
   });
 });
 
+describe('Settlement-report import (§8.4 item 5, P1): reconciliation only', () => {
+  it('matches captured payments and processed refunds, flags the rest, refuses the same file twice, changes nothing, Finance only', async () => {
+    const enrolIds = (await ctx.owner.academyEnrollment.findMany({ where: { courseId }, select: { id: true } })).map((e) => e.id);
+    const txns = await ctx.owner.coursePaymentTransaction.findMany({ where: { enrollmentId: { in: enrolIds }, status: { in: ['captured', 'partially_refunded', 'refunded'] } } });
+    const refund = await ctx.owner.coursePaymentRefund.findFirstOrThrow({ where: { status: 'processed', transactionId: { in: txns.map((x) => x.id) } } });
+    const header = 'entity_id,type,debit,credit,amount,currency,fee,tax,settled_at,settlement_id,description';
+    const csv = [header,
+      ...txns.map((x) => `${x.gatewayPaymentId},payment,0,${x.amountPaise},${x.amountPaise},INR,${x.gatewayFeePaise ?? 0},${x.gatewayTaxPaise ?? 0},1796000000,setl_SYN1,"Synthetic, quoted"`),
+      `${refund.gatewayRefundId},refund,${refund.amountPaise},0,${refund.amountPaise},INR,0,0,1796000000,setl_SYN1,refund`,
+      `pay_UNKNOWN_SYN,payment,0,100,100,INR,0,0,1796000000,setl_SYN1,unknown`,
+      `${txns[0]!.gatewayPaymentId},payment,0,1,1,INR,0,0,1796000000,setl_SYN1,wrong amount`,
+      `adj_SYN,adjustment,0,5,5,INR,0,0,1796000000,setl_SYN1,adjustment`].join('\n');
+    const before = await ctx.owner.coursePaymentTransaction.findMany({ where: { id: { in: txns.map((x) => x.id) } } });
+    expect((await post(admin, '/admin/academy/settlements/import', { filename: 'synthetic-recon.csv', csv })).status).toBe(403); // Academy Admin
+    const r = await post(fin1, '/admin/academy/settlements/import', { filename: 'synthetic-recon.csv', csv });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect([r.body.lines, r.body.matched, r.body.mismatched]).toEqual([txns.length + 4, txns.length + 1, 2]);
+    expect(r.body.mismatches.map((m: { status: string }) => m.status).sort()).toEqual(['amount_mismatch', 'unknown_entity']);
+    expect((await post(fin1, '/admin/academy/settlements/import', { filename: 'again.csv', csv })).body.error.code).toBe('ALREADY_IMPORTED');
+    expect((await post(fin1, '/admin/academy/settlements/import', { filename: 'bad.csv', csv: 'id,amount\nx,1' })).status).toBe(400);
+    // Nothing on the payment records changed.
+    expect(await ctx.owner.coursePaymentTransaction.findMany({ where: { id: { in: txns.map((x) => x.id) } } })).toEqual(before);
+    expect((await get(fin1, `/admin/academy/settlements/${r.body.import_id}/exceptions`)).body).toHaveLength(2);
+    expect(await ctx.owner.fraudFlag.count({ where: { ruleCode: 'academy_settlement_mismatch', resourceId: r.body.import_id } })).toBe(1);
+    await expect(ctx.appDb.academySettlementLine.deleteMany({ where: { importId: r.body.import_id } })).rejects.toThrow();
+    const recon = (await get(fin1, '/admin/reports/academy-reconciliation')).body.rows as { check: string; count: number }[];
+    expect(Number(recon.find((x) => x.check.startsWith('Settlement report lines'))!.count)).toBeGreaterThanOrEqual(2);
+  });
+});
+

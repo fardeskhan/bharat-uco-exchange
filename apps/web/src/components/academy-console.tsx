@@ -19,6 +19,53 @@ interface Order { id: string; amount_paise: string; gateway: string; status: str
   transactions: { id: string; status: string; amount_paise: string; refunded_amount_paise: string; is_duplicate: boolean }[] }
 interface Refund { id: string; kind: string; amount_paise: string; status: string; reason_code: string; created_at: string }
 
+interface SettlementImportRow { id: string; filename: string; lines: number; matched: number; mismatched: number; settled_paise: string; fees_paise: string; imported_at: string }
+interface SettlementException { line: number; type: string; entity_id: string; amount_paise: string; status: string; detail: string | null }
+
+/** §8.4 item 5 (P1): Finance imports the gateway settlement report (CSV); lines are matched against payments and refunds. Read-only. */
+function SettlementImport({ onDone, onError }: { onDone: (notice: string) => void; onError: (error: string) => void }) {
+  const imports = useLoad(useCallback(() => api<SettlementImportRow[]>('/admin/academy/settlements'), []));
+  const [exceptions, setExceptions] = useState<{ id: string; rows: SettlementException[] } | null>(null);
+  async function upload(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const file = new FormData(form).get('report');
+    if (!(file instanceof File) || file.size === 0) { onError('Choose the settlement report CSV.'); return; }
+    try {
+      const r = await post('/admin/academy/settlements/import', { filename: file.name, csv: await file.text() }) as { lines: number; matched: number; mismatched: number };
+      onDone(`Imported ${r.lines} lines: ${r.matched} matched, ${r.mismatched} to review.`);
+      form.reset();
+      await imports.reload();
+    } catch (err) { onError(errorMessage(err)); }
+  }
+  async function show(id: string) {
+    try { setExceptions({ id, rows: await api<SettlementException[]>(`/admin/academy/settlements/${id}/exceptions`) }); } catch (err) { onError(errorMessage(err)); }
+  }
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-semibold">Settlement reports</h2>
+      <p className="text-xs muted">Import the gateway&apos;s settlement reconciliation CSV. Each line is matched against captured payments and processed refunds; nothing is changed,
+        and lines that do not match are flagged for review. The same file is imported once.</p>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={upload}>
+        <input className="input" name="report" type="file" accept=".csv,text/csv" aria-label="Settlement report CSV" />
+        <button className="btn btn-sm">Import</button>
+      </form>
+      {(imports.data ?? []).length > 0 && <div className="overflow-x-auto"><table className="table">
+        <thead><tr><th>Imported</th><th>File</th><th>Lines</th><th>Matched</th><th>To review</th><th>Settled</th><th>Fees</th><th /></tr></thead>
+        <tbody>{(imports.data ?? []).map((i) => (
+          <tr key={i.id}><td>{formatDateTime(i.imported_at)}</td><td>{i.filename}</td><td>{i.lines}</td><td>{i.matched}</td>
+            <td>{i.mismatched > 0 ? <span className="badge badge-amber">{i.mismatched}</span> : 0}</td><td>{formatRupees(i.settled_paise)}</td><td>{formatRupees(i.fees_paise)}</td>
+            <td>{i.mismatched > 0 && <button className="btn btn-secondary btn-sm" onClick={() => void show(i.id)}>Exceptions</button>}</td></tr>))}</tbody>
+      </table></div>}
+      {exceptions && <div className="overflow-x-auto"><table className="table">
+        <thead><tr><th>Line</th><th>Type</th><th>Gateway id</th><th>Amount</th><th>Status</th><th>Detail</th></tr></thead>
+        <tbody>{exceptions.rows.map((x) => <tr key={x.line}><td>{x.line}</td><td>{x.type}</td><td className="text-xs">{x.entity_id}</td><td>{formatRupees(x.amount_paise)}</td>
+          <td><span className="badge">{x.status.replace(/_/g, ' ')}</span></td><td className="text-xs">{x.detail ?? ''}</td></tr>)}</tbody>
+      </table></div>}
+    </section>
+  );
+}
+
 const VIEWS = ['Courses', 'Enrollments', 'Payments', 'Refunds'] as const;
 type View = (typeof VIEWS)[number];
 const post = (p: string, body: unknown = {}) => api<Record<string, unknown>>(p, { method: 'POST', body: JSON.stringify(body) });
@@ -113,6 +160,7 @@ export function AcademyConsole({ roles }: { roles: string[] }) {
             </tr>))}</tbody>
         </table></div></section>)}
 
+      {view === 'Payments' && canMoney && <SettlementImport onDone={(n) => setMsg({ notice: n })} onError={(err) => setMsg({ error: err })} />}
       {view === 'Payments' && (canMoney ? (
         <section className="card card-flush"><div className="overflow-x-auto"><table className="table">
           <thead><tr><th>Created</th><th>Amount</th><th>Gateway</th><th>Status</th><th>Payments</th><th /></tr></thead>

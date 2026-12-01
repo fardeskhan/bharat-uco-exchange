@@ -257,7 +257,11 @@ export class ReportsService {
             (SELECT COALESCE(sum(t.amount_paise - t.refunded_amount_paise), 0) FROM course_payment_transactions t
                WHERE t.is_duplicate AND t.refunded_amount_paise < t.amount_paise)::bigint AS duplicates_unrefunded_paise,
             (SELECT count(*) FROM course_payment_refunds x WHERE x.status = 'failed' OR (x.status = 'processing' AND x.processing_at < now() - interval '3 days'))::int AS refunds_stuck,
-            (SELECT count(*) FROM course_payment_orders o WHERE o.status = 'mismatch_review')::int AS orders_in_mismatch_review`;
+            (SELECT count(*) FROM course_payment_orders o WHERE o.status = 'mismatch_review')::int AS orders_in_mismatch_review,
+            (SELECT count(*) FROM academy_settlement_lines l WHERE l.match_status NOT IN ('matched', 'ignored'))::int AS settlement_exceptions,
+            (SELECT count(*) FROM course_payment_transactions t WHERE t.status IN ('captured', 'partially_refunded', 'refunded') AND t.captured_at < now() - interval '7 days'
+               AND (SELECT count(*) FROM academy_settlement_imports) > 0
+               AND NOT EXISTS (SELECT 1 FROM academy_settlement_lines l WHERE l.entity_type = 'payment' AND l.transaction_id = t.id))::int AS captured_not_settled`;
         const x = r[0] ?? {};
         rows = [
           { check: 'Refund ledger: refunded amount = processed refunds (or the full amount after a lost chargeback)', count: x.refund_ledger, amount_paise: null, ok: Number(x.refund_ledger) === 0 },
@@ -266,6 +270,9 @@ export class ReportsService {
           { check: 'Duplicate payments not yet refunded (owed back)', count: x.duplicates_unrefunded, amount_paise: x.duplicates_unrefunded_paise, ok: Number(x.duplicates_unrefunded) === 0 },
           { check: 'Refunds failed, or processing for more than 3 days', count: x.refunds_stuck, amount_paise: null, ok: Number(x.refunds_stuck) === 0 },
           { check: 'Orders in mismatch review (Finance decides by maker-checker)', count: x.orders_in_mismatch_review, amount_paise: null, ok: Number(x.orders_in_mismatch_review) === 0 },
+          { check: 'Settlement report lines that did not match a captured payment or processed refund', count: x.settlement_exceptions, amount_paise: null, ok: Number(x.settlement_exceptions) === 0 },
+          { check: 'Captured more than 7 days ago but in no imported settlement report (only once a report has been imported)', count: x.captured_not_settled, amount_paise: null,
+            ok: Number(x.captured_not_settled) === 0 },
         ];
         notes.push(rows.every((y) => y.ok) ? 'All Academy payment checks hold.' : 'Differences found: review them in Academy > Payments and Refunds.');
         notes.push('As at now (not period-bound). The gateway is the payment record of truth; the reconciliation job re-fetches open orders and refunds.');

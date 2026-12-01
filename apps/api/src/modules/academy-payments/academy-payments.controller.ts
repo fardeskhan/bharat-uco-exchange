@@ -6,6 +6,7 @@ import type { AppRequest, AuthContext } from '../../platform/request';
 import { parseBody } from '../../platform/validation';
 import { AdminActionsService } from '../admin/actions/admin-actions.service';
 import { AcademyPaymentsService } from './academy-payments.service';
+import { SettlementImportService } from './settlement-import.service';
 
 const VerifyBody = z.object({ gateway_order_id: z.string().min(3).max(100), gateway_payment_id: z.string().min(3).max(100),
   signature: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
@@ -37,9 +38,24 @@ export class AcademyWebhookController {
   }
 }
 
+// Settlement-report import (§8.4 item 5, P1). JSON body (the API's default 100 KB request limit, about a thousand lines per file).
+const SettlementImportBody = z.object({ filename: z.string().trim().min(1).max(200), csv: z.string().min(10).max(100_000) }).strict();
+
 @Controller('admin/academy')
 export class AdminAcademyPaymentsController {
-  constructor(private readonly payments: AcademyPaymentsService, private readonly actions: AdminActionsService) {}
+  constructor(private readonly payments: AcademyPaymentsService, private readonly actions: AdminActionsService,
+    private readonly settlements: SettlementImportService) {}
+
+  @Post('settlements/import') @Staff('finance:payments') @HttpCode(201)
+  importSettlement(@Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) {
+    return this.settlements.import(auth.userId, parseBody(SettlementImportBody, body), req);
+  }
+
+  @Get('settlements') @Staff('finance:payments')
+  settlementImports() { return this.settlements.list(); }
+
+  @Get('settlements/:id/exceptions') @Staff('finance:payments')
+  settlementExceptions(@Param('id', ParseUUIDPipe) id: string) { return this.settlements.lines(id); }
 
   @Get('payments') @Staff('finance:payments')
   orders(@Query('status') status?: string) {

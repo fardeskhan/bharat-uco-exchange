@@ -1887,6 +1887,45 @@ model CoursePaymentStatusEvent {
   @@map("course_payment_status_events")
 }
 
+/// §8.4 item 5 (P1): one imported gateway settlement report (one file once, by SHA-256). Append-only, reconciliation only.
+model AcademySettlementImport {
+  id           String   @id @db.Uuid
+  source       String
+  fileSha256   String   @unique @map("file_sha256")
+  filename     String
+  lines        Int
+  matched      Int
+  mismatched   Int
+  settledPaise BigInt   @map("settled_paise")
+  feesPaise    BigInt   @map("fees_paise")
+  importedBy   String   @map("imported_by") @db.Uuid
+  importedAt   DateTime @default(now()) @map("imported_at") @db.Timestamptz(6)
+
+  @@map("academy_settlement_imports")
+}
+
+/// One line of an imported settlement report and how it matched the platform's payment or refund. Append-only.
+model AcademySettlementLine {
+  id            String    @id @db.Uuid
+  importId      String    @map("import_id") @db.Uuid
+  lineNo        Int       @map("line_no")
+  entityType    String    @map("entity_type")
+  entityId      String    @map("entity_id")
+  amountPaise   BigInt    @map("amount_paise")
+  feePaise      BigInt    @default(0) @map("fee_paise")
+  taxPaise      BigInt    @default(0) @map("tax_paise")
+  settlementId  String?   @map("settlement_id")
+  settledAt     DateTime? @map("settled_at") @db.Timestamptz(6)
+  matchStatus   String    @map("match_status")
+  transactionId String?   @map("transaction_id") @db.Uuid
+  refundId      String?   @map("refund_id") @db.Uuid
+  detail        String?
+
+  @@unique([importId, lineNo], map: "academy_settlement_lines_line_key")
+  @@index([entityType, entityId], map: "academy_settlement_lines_entity_idx")
+  @@map("academy_settlement_lines")
+}
+
 model CoursePaymentRefund {
   id                  String    @id @db.Uuid
   transactionId       String    @map("transaction_id") @db.Uuid
