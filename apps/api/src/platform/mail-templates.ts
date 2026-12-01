@@ -292,6 +292,13 @@ export function hasTemplate(template: string): boolean {
   return Object.prototype.hasOwnProperty.call(TEMPLATES, template);
 }
 
+/** The action link of a message (the same URL the e-mail button carries), or null when the template has none. */
+export function mailActionUrl(template: string, data: Record<string, string>, base: string): string | null {
+  const r = TEMPLATES[template];
+  if (!r) throw new Error(`mail template ${template}: not defined`);
+  return r(data, base, template).action?.url ?? null;
+}
+
 export function renderMail(template: string, data: Record<string, string>, base: string): RenderedMail {
   const r = TEMPLATES[template];
   if (!r) throw new Error(`mail template ${template}: not defined`);

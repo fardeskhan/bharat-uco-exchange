@@ -23,6 +23,10 @@ const schema = z.object({
   MAIL_MODE: z.enum(['capture', 'resend'], {
     error: () => 'MAIL_MODE must be capture or resend ("smtp" has no transport and is not supported)',
   }).default('capture'),
+  // Staging demo aid (explicit opt-in): with MAIL_MODE=capture and APP_ENV=staging, the e-mail verification and password-reset
+  // links are written to the server log, because a capture-mode staging deployment delivers no e-mail. Refused in every other
+  // environment (production above all) and with any other mail mode. Nothing else from a captured message is logged.
+  MAIL_CAPTURE_LOG_LINKS: z.enum(['true', 'false'], { error: () => 'MAIL_CAPTURE_LOG_LINKS must be true or false' }).default('false'),
   MAIL_FROM: z.string().default('no-reply@bharatucoex.local'),
   MAIL_REPLY_TO: z.string().optional().default(''),
   RESEND_API_KEY: z.string().optional().default(''),
@@ -96,7 +100,12 @@ function loadDotEnv(): void {
 
 export function loadConfig(overrides: Partial<Record<keyof AppConfig, string>> = {}): AppConfig {
   loadDotEnv();
-  const parsed = schema.safeParse({ ...process.env, ...overrides });
+  const raw: Record<string, string | undefined> = { ...process.env, ...overrides };
+  // Checked before the schema so the refusal names this setting even if production is ever added to ALLOWED_ENVS.
+  if (raw['MAIL_CAPTURE_LOG_LINKS'] === 'true' && raw['APP_ENV'] === 'production') {
+    throw new Error('Invalid configuration: MAIL_CAPTURE_LOG_LINKS is refused in production (it writes sign-in links to the log)');
+  }
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const msg = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Invalid configuration: ${msg}`);
@@ -127,6 +136,9 @@ export function loadConfig(overrides: Partial<Record<keyof AppConfig, string>> =
     throw new Error('Invalid configuration: TURNSTILE_VERIFY_URL must use https outside tests');
   }
   const g = parsed.data;
+  if (g.MAIL_CAPTURE_LOG_LINKS === 'true' && (g.APP_ENV !== 'staging' || g.MAIL_MODE !== 'capture')) {
+    throw new Error('Invalid configuration: MAIL_CAPTURE_LOG_LINKS=true is allowed only with APP_ENV=staging and MAIL_MODE=capture');
+  }
   if (g.ACADEMY_GATEWAY_MODE === 'capture' && g.APP_ENV === 'staging') {
     throw new Error('Invalid configuration: ACADEMY_GATEWAY_MODE=capture is a simulator for local and tests only');
   }

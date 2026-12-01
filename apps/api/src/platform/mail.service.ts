@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG, AppConfig, webBaseUrl } from './config';
 import { CryptoService } from './crypto.service';
-import { renderMail } from './mail-templates';
+import { mailActionUrl, renderMail } from './mail-templates';
 import { PrismaService, Tx } from './prisma.service';
 
 export interface MailMessage {
@@ -17,6 +17,15 @@ const CLAIM_MS = 2 * 60_000; // a claimed message that is not finished in 2 minu
 const PROVIDER_TIMEOUT_MS = 10_000;
 const SWEEP_BATCH = 50;
 const CAPTURE = 'capture';
+/** Templates whose link MAIL_CAPTURE_LOG_LINKS may log on staging: e-mail verification and password reset only. */
+const CAPTURE_LINK_TEMPLATES = new Set(['verify_email', 'password_reset']);
+
+/** "s***@example.com": enough to tell synthetic demo accounts apart without writing the full address to the log. */
+export function maskEmail(address: string): string {
+  const at = address.lastIndexOf('@');
+  if (at < 1) return '***';
+  return `${address[0]}***${address.slice(at)}`;
+}
 /** Messages a provider may deliver: everything except those queued in capture mode (provider is null until sent). */
 const NOT_CAPTURED = { OR: [{ provider: null }, { provider: { not: CAPTURE } }] };
 
@@ -60,6 +69,12 @@ export class MailService {
       if (this.config.APP_ENV === 'local') {
         // Local only: show the link so a developer can complete the flow without a mail provider.
         this.log.log(`[capture] to=${msg.to} template=${msg.template} data=${JSON.stringify(msg.data)}`);
+      } else if (this.config.APP_ENV === 'staging' && this.config.MAIL_CAPTURE_LOG_LINKS === 'true'
+        && CAPTURE_LINK_TEMPLATES.has(msg.template)) {
+        // Staging demo aid (explicit opt-in, refused elsewhere by loadConfig): only the verification / reset link, with a
+        // masked address. The single-use token, its expiry and the verification flow are unchanged.
+        const link = mailActionUrl(msg.template, msg.data, base);
+        if (link) this.log.warn(`[capture-link] template=${msg.template} to=${maskEmail(msg.to)} link=${link}`);
       }
       return;
     }
