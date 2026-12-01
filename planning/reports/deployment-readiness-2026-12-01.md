@@ -85,6 +85,13 @@ in the editor → learner enrols → lessons with the minimum-time rule → wate
 page → server-scored assessment passed → certificate issued → its QR decodes to `/verify/<code>` → the verification page shows
 Valid); course editor; settlement import and report charts; Academy revenue and reconciliation reports.
 
+Added 2 December: the appeal withdrawal by mutual agreement, on a synthetic scenario built by the M6 fixtures in a kept local test
+database (`UCOEX_KEEP_TEST_DB=1`, local diagnostics only; dropped afterwards). A quantity dispute resolved at 950 kg was appealed by
+the seller; the buyer confirmed 980 kg on the deal page, then the seller confirmed 980 kg and the page reported "the pending appeal is
+withdrawn by agreement (§11.18)". In the database: dispute `closed` with its outcome `adjusted` kept, appeal `withdrawn`,
+determination `mutual_agreement` 980 kg, deal hold released, one `dispute.appeal_withdrawn` audit entry. The page previously showed
+the SPEC-44 message for this case; corrected in `9bb57eb`.
+
 ## 5. Migration status
 
 26 migrations, all additive, applied in filename order by `prisma migrate deploy`. Validated by: every API test run (fresh database,
