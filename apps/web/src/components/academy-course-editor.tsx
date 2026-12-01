@@ -73,6 +73,22 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
     void act(() => send(`${A}/courses/${courseId}`, 'PATCH', body), 'Course saved.');
   }
 
+  /** PDF lesson: upload to the private academy bucket (verified by the server), then add the lesson that references it. */
+  async function addFileLesson(form: HTMLFormElement, moduleId: string) {
+    const f = new FormData(form);
+    const file = f.get('file');
+    if (!(file instanceof File) || file.size === 0) { setMsg({ error: 'Choose a PDF file.' }); return; }
+    if (file.type !== 'application/pdf') { setMsg({ error: 'Only PDF files (video upload is not available yet).' }); return; }
+    const type = 'pdf';
+    await act(async () => {
+      const u = await send(`${A}/content/upload-url`, 'POST', { mime: file.type, size_bytes: file.size }) as { file_id: string; upload_url: string };
+      const put = await fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+      if (!put.ok) throw new Error('The upload failed. Try again.');
+      await send(`${A}/content/${u.file_id}/complete`, 'POST');
+      await send(`${A}/modules/${moduleId}/lessons`, 'POST', { title: String(f.get('title')).trim(), type, file_id: u.file_id, est_minutes: Number(f.get('est_minutes')) || 10 });
+    }, 'PDF lesson added.');
+  }
+
   function saveLesson(e: FormEvent<HTMLFormElement>, l: Lesson) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -160,8 +176,16 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
                 <button className="btn btn-secondary btn-sm" aria-label={`Move module ${m.title} down`} disabled={mi === d.modules.length - 1} onClick={() => act(() => send(`${A}/modules/${m.id}/move`, 'POST', { direction: 'down' }), 'Module moved.')}>↓</button>
                 <button className="btn btn-secondary btn-sm" onClick={() => { const t = window.prompt('Module title', m.title)?.trim(); if (t && t !== m.title) void act(() => send(`${A}/modules/${m.id}`, 'PATCH', { title: t }), 'Module renamed.'); }}>Rename</button>
                 <button className="btn btn-secondary btn-sm" onClick={() => { const t = window.prompt('Lesson title')?.trim(); const b = t ? window.prompt('Lesson text')?.trim() : ''; if (t && b) void act(() => send(`${A}/modules/${m.id}/lessons`, 'POST', { title: t, type: 'text', body: b, est_minutes: 5 }), 'Lesson added.'); }}>+ Text lesson</button>
+                <button className="btn btn-secondary btn-sm" onClick={() => setEditing(editing === `file:${m.id}` ? null : `file:${m.id}`)}>+ PDF lesson</button>
               </span>}
             </div>
+            {editing === `file:${m.id}` && <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void addFileLesson(e.currentTarget, m.id); }}>
+              <input className="input" name="title" required maxLength={200} placeholder="Lesson title" aria-label="File lesson title" />
+              <input className="input" name="est_minutes" type="number" min={1} max={600} defaultValue={10} aria-label="Estimated minutes" />
+              <input className="input sm:col-span-2" name="file" type="file" required accept="application/pdf" aria-label="Lesson PDF" />
+              <p className="text-xs muted sm:col-span-2">Up to 10 MB. Learners download it stamped with their name and e-mail (§8.4). Video upload is not available yet.</p>
+              <div><button className="btn btn-sm">Upload and add</button></div>
+            </form>}
             <ol className="space-y-1 text-sm">{m.lessons.map((l, li) => (
               <li key={l.id} className="space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
