@@ -9,8 +9,11 @@ import { http, ip, register, startApp, TestCtx, uniqueEmail } from './helpers';
 // capture-mode deployment to the server log. Everything else about the tokens (single use, expiry, flow) is unchanged.
 
 const SYNTH_PEM = '-----BEGIN KEY-----\nsynthetic-test-only\n-----END KEY-----';
-const stagingBase = () => ({ ...testEnv(), APP_ENV: 'staging', MAIL_MODE: 'capture', WEB_ORIGIN: 'https://staging-web.example.test',
-  JWT_PRIVATE_KEY_PEM: SYNTH_PEM, JWT_PUBLIC_KEY_PEM: SYNTH_PEM, ENFORCE_COUNSEL_CONFIRMATION: 'true' });
+// Every setting that staging validates is pinned here: other suites in the same test process leave values such as
+// ACADEMY_GATEWAY_MODE=capture in process.env (startApp exports its overrides), and loadConfig reads process.env.
+const stagingBase = () => ({ ...testEnv(), APP_ENV: 'staging', MAIL_MODE: 'capture', SMS_MODE: 'capture', WEB_ORIGIN: 'https://staging-web.example.test',
+  JWT_PRIVATE_KEY_PEM: SYNTH_PEM, JWT_PUBLIC_KEY_PEM: SYNTH_PEM, ENFORCE_COUNSEL_CONFIRMATION: 'true',
+  ACADEMY_GATEWAY_MODE: 'off', ACADEMY_ALLOW_UNAPPROVED_TERMS: 'false', MAIL_CAPTURE_LOG_LINKS: 'false' });
 
 describe('MAIL_CAPTURE_LOG_LINKS configuration', () => {
   it('is off by default and accepted on staging with MAIL_MODE=capture', () => {
