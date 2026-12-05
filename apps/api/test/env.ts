@@ -18,12 +18,21 @@ export function testDbUrls(): { ownerUrl: string; appUrl: string } {
   return { ownerUrl: withDatabase(adminUrl(), db), appUrl: withDatabase(appBase, db) };
 }
 
+/**
+ * The run's encryption key and pepper: the same for every app instance, since all test files share the run's database (one deployment has
+ * one key). global-setup creates them for `test/`; a run without it (the UAT config, which then overrides both) gets one per process.
+ * Random, kept in memory only. Regression: test/test-run-keys.test.ts.
+ */
+function runSecret(name: 'TEST_RUN_FIELD_ENCRYPTION_KEY' | 'TEST_RUN_IDENTIFIER_HASH_PEPPER'): string {
+  return (process.env[name] ??= crypto.randomBytes(32).toString('base64'));
+}
+
 export function testEnv(): Record<string, string> {
   return {
     APP_ENV: 'test',
     DATABASE_URL: testDbUrls().appUrl,
-    FIELD_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
-    IDENTIFIER_HASH_PEPPER: crypto.randomBytes(32).toString('base64'),
+    FIELD_ENCRYPTION_KEY: runSecret('TEST_RUN_FIELD_ENCRYPTION_KEY'),
+    IDENTIFIER_HASH_PEPPER: runSecret('TEST_RUN_IDENTIFIER_HASH_PEPPER'),
     JWT_PRIVATE_KEY_PEM: '',
     JWT_PUBLIC_KEY_PEM: '',
     RATE_LIMIT_AUTH_PER_MIN: '10',

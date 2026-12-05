@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { Client } from 'pg';
 import { adminUrl, withDatabase } from './env';
@@ -35,6 +36,10 @@ export default async function setup(): Promise<() => Promise<void>> {
   execSync(`node scripts/install-pgboss.js ${ownerUrl}`, { cwd: dbDir, stdio: 'pipe' });
 
   process.env.TEST_RUN_DB = dbName; // inherited by the test worker processes
+  // One field-encryption key and identifier pepper per run, shared by every app instance (every test file), because all files share
+  // this run's database: one deployment has one key. Random per run, never written anywhere. See test/test-run-keys.test.ts.
+  process.env.TEST_RUN_FIELD_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
+  process.env.TEST_RUN_IDENTIFIER_HASH_PEPPER = crypto.randomBytes(32).toString('base64');
 
   return async () => {
     // Local diagnostics only: keep this run's database for inspection (e.g. a browser check against a scenario a test built).
