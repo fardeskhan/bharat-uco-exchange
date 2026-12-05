@@ -412,3 +412,15 @@ describe('M6 deadlines and database controls', () => {
     expect([...db].sort()).toEqual([...statusChanges(DISPUTE_LIFECYCLE)].sort());
   });
 });
+
+describe('Phase 8: the staff dispute detail the console opens', () => {
+  it('GET /admin/disputes/:id gives Compliance the staff view with both parties; participants are refused', async () => {
+    const { disputeId } = await quantityDispute();
+    await claimed(disputeId);
+    const r = await http(ctx).get(`${API}/admin/disputes/${disputeId}`).set(auth(t.compliance));
+    expect([r.status, r.body.id, r.body.status]).toEqual([200, disputeId, 'under_review']);
+    expect([...r.body.parties].sort()).toEqual([t.agg.id, t.buyer.id].sort());
+    expect((await http(ctx).get(`${API}/admin/disputes/${disputeId}`).set(B(t))).status).toBeGreaterThanOrEqual(401);
+    expect((await http(ctx).get(`${API}/admin/disputes/${crypto.randomUUID()}`).set(auth(t.compliance))).status).toBe(404);
+  });
+});

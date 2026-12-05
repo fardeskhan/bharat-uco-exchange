@@ -372,7 +372,7 @@ export class AcademyAdminService {
       include: { course: { select: { title: true } }, certificate: { select: { id: true, status: true, verificationCode: true } } } });
     const users = await this.prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId) } }, select: { id: true, name: true } });
     const name = new Map(users.map((u) => [u.id, u.name]));
-    return rows.map((e) => ({ id: e.id, user_id: e.userId, student: name.get(e.userId) ?? null, course: e.course.title, status: e.status,
+    return rows.map((e) => ({ id: e.id, user_id: e.userId, student: name.get(e.userId) ?? null, course_id: e.courseId, course: e.course.title, status: e.status,
       price_paise: e.pricePaiseSnapshot.toString(), activated_at: e.activatedAt, first_accessed_at: e.firstAccessedAt, completed_at: e.completedAt,
       suspension_reason: e.suspensionReason, certificate: e.certificate }));
   }

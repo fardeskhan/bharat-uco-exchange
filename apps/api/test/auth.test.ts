@@ -32,6 +32,31 @@ describe('Forced password change for an account provisioned with an initial pass
   });
 });
 
+describe('Phase 8: the settings page signs out one other device', () => {
+  it('DELETE /me/sessions/:familyId revokes only that session family, is audited, and cannot touch another user\'s session', async () => {
+    const email = await register(ctx, uniqueEmail('sessrev'));
+    const phone = await login(ctx, email);
+    const laptop = await login(ctx, email);
+    const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+    const list = (await http(ctx).get('/api/v1/me/sessions').set(auth(laptop.token))).body as { id: string }[];
+    expect(list.length).toBeGreaterThanOrEqual(2);
+    const phoneFamily = (await ctx.owner.userSession.findMany({ where: { user: { email } }, orderBy: { createdAt: 'asc' } }))[0]!.familyId;
+    expect(list.map((s) => s.id)).toContain(phoneFamily);
+    const other = await login(ctx, await register(ctx, uniqueEmail('sessoth')));
+    expect((await http(ctx).delete(`/api/v1/me/sessions/${phoneFamily}`).set(auth(other.token))).status).toBe(404);
+    const r = await http(ctx).delete(`/api/v1/me/sessions/${phoneFamily}`).set(auth(laptop.token));
+    expect([r.status, r.body.status]).toEqual([200, 'revoked']);
+    expect((await http(ctx).get('/api/v1/me').set(auth(phone.token))).status).toBe(401);
+    expect((await http(ctx).get('/api/v1/me').set(auth(laptop.token))).status).toBe(200);
+    expect((await http(ctx).delete(`/api/v1/me/sessions/${phoneFamily}`).set(auth(laptop.token))).status).toBe(404); // already revoked
+    expect(await ctx.owner.auditLog.count({ where: { action: 'session.revoked', resourceId: phoneFamily } })).toBe(1);
+  });
+
+  it('GET /auth/health answers without a session', async () => {
+    expect((await http(ctx).get('/api/v1/auth/health')).body).toEqual({ status: 'ok' });
+  });
+});
+
 describe('Authentication (v3.2 §11.1, §13.2, §16.5)', () => {
   it('F-01: registering an existing email gives the same generic response, no second account, email to the owner', async () => {
     const email = await register(ctx);

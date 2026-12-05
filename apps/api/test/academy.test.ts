@@ -516,3 +516,70 @@ describe('Settlement-report import (§8.4 item 5, P1): reconciliation only', () 
   });
 });
 
+
+describe('Phase 8: Academy staff actions the console exposes', () => {
+  /** A student who has completed the course and holds a valid certificate (same path as the learning test above). */
+  async function certifiedStudent(prefix: string) {
+    const st = await paidStudent(prefix);
+    const lessons = await ctx.owner.academyLesson.findMany({ where: { module: { courseId } } });
+    for (const l of lessons) await get(st.s, `/academy/lessons/${l.id}`);
+    await ctx.owner.academyLessonProgress.updateMany({ where: { enrollmentId: st.enrollmentId }, data: { firstOpenedAt: new Date(Date.now() - 10 * 60_000) } }); // reading time
+    for (const l of lessons) expect((await post(st.s, `/academy/lessons/${l.id}/progress`, { complete: true })).body.completed).toBe(true);
+    const a = await post(st.s, `/academy/quizzes/${quizId}/attempts`);
+    const right = Object.fromEntries(a.body.questions.map((q: { id: string }) => [q.id, ['a']]));
+    expect((await post(st.s, `/academy/attempts/${a.body.attempt_id}/submit`, { answers: right })).body.passed).toBe(true);
+    const cert = await ctx.owner.academyCertificate.findUniqueOrThrow({ where: { enrollmentId: st.enrollmentId } });
+    return { ...st, lessons, cert };
+  }
+  const status = async (id: string) => (await ctx.owner.academyEnrollment.findUniqueOrThrow({ where: { id } })).status;
+
+  it('suspend and reinstate an enrollment (certificate follows), reset a lesson, suspend and reinstate a certificate, revoke through maker-checker', async () => {
+    const { enrollmentId, lessons, cert } = await certifiedStudent('acp8adm');
+    const why = { reason: 'Synthetic: console check' };
+    expect((await post(admin, `/admin/academy/enrollments/${enrollmentId}/suspend`, why)).body).toEqual({ id: enrollmentId, status: 'suspended' });
+    expect((await ctx.owner.academyCertificate.findUniqueOrThrow({ where: { id: cert.id } })).status).toBe('suspended');
+    expect((await post(admin, `/admin/academy/certificates/${cert.id}/reinstate`, why)).body.error.code).toBe('ENROLLMENT_SUSPENDED');
+    expect((await post(admin, `/admin/academy/enrollments/${enrollmentId}/reinstate`, why)).body).toEqual({ id: enrollmentId, status: 'reinstated' });
+    expect([await status(enrollmentId), (await ctx.owner.academyCertificate.findUniqueOrThrow({ where: { id: cert.id } })).status]).toEqual(['completed', 'valid']);
+    expect((await post(admin, `/admin/academy/enrollments/${enrollmentId}/reinstate`, why)).status).toBe(409); // not suspended
+
+    expect((await post(admin, `/admin/academy/enrollments/${enrollmentId}/reset-progress`, { lesson_id: lessons[0]!.id, ...why })).body).toEqual({ ok: true });
+    const pr = await ctx.owner.academyLessonProgress.findFirstOrThrow({ where: { enrollmentId, lessonId: lessons[0]!.id } });
+    expect([pr.completedAt, pr.resetAt !== null]).toEqual([null, true]);
+
+    expect((await post(admin, `/admin/academy/certificates/${cert.id}/suspend`, why)).body).toEqual({ id: cert.id, status: 'suspended' });
+    expect((await get(null, `/public/certificates/verify/${cert.verificationCode}`)).body.status).not.toBe('Valid');
+    expect((await post(admin, `/admin/academy/certificates/${cert.id}/reinstate`, why)).body).toEqual({ id: cert.id, status: 'valid' });
+    expect((await post(fin1, `/admin/academy/certificates/${cert.id}/suspend`, why)).status).toBe(403); // Finance has no certificate permission
+
+    const rv = await post(admin, `/admin/academy/enrollments/${enrollmentId}/revoke`, { reason: 'Synthetic: policy breach found' });
+    expect(rv.status).toBe(202);
+    expect((await approve(rv.body.id, admin)).status).not.toBe(200); // never the maker
+    expect((await approve(rv.body.id, sa)).status).toBe(200);
+    expect([await status(enrollmentId), (await ctx.owner.academyCertificate.findUniqueOrThrow({ where: { id: cert.id } })).status]).toEqual(['revoked', 'revoked']);
+  });
+
+  it('Finance reconciles one order with the gateway, retries an approved refund, and cancels an approved refund (access restored)', async () => {
+    const one = await paidStudent('acp8rec');
+    const rec = await post(fin1, `/admin/academy/payments/${one.orderId}/reconcile`);
+    expect([rec.status, rec.body.order_id, rec.body.payments]).toEqual([200, one.orderId, 1]);
+    expect((await post(admin, `/admin/academy/payments/${one.orderId}/reconcile`)).status).toBe(403);
+
+    const r1 = await post(fin1, '/admin/academy/refunds', { transaction_id: one.txn.id, kind: 'full', amount_paise: one.txn.amountPaise.toString(),
+      reason_code: 'before_access', reason: 'Synthetic refund' });
+    expect((await approve(r1.body.id, fin2)).status).toBe(200);
+    const retry = await post(fin1, `/admin/academy/refunds/${r1.body.target_id}/retry`);
+    expect(retry.body).toEqual({ refund_id: r1.body.target_id, status: 'processing' });
+
+    const two = await paidStudent('acp8cxl');
+    const r2 = await post(fin1, '/admin/academy/refunds', { transaction_id: two.txn.id, kind: 'full', amount_paise: two.txn.amountPaise.toString(),
+      reason_code: 'before_access', reason: 'Synthetic refund' });
+    expect((await approve(r2.body.id, fin2)).status).toBe(200);
+    expect(await status(two.enrollmentId)).toBe('suspended');
+    const cx = await post(fin1, `/admin/academy/refunds/${r2.body.target_id}/cancel`, { reason: 'Student withdrew the request (synthetic)' });
+    expect(cx.status).toBe(202);
+    expect((await approve(cx.body.id, fin2)).status).toBe(200);
+    expect(await status(two.enrollmentId)).toBe('active');
+    expect((await post(fin1, `/admin/academy/refunds/${r1.body.target_id}/cancel`, { reason: 'Too late (synthetic)' })).body.error.code).toBe('REFUND_NOT_CANCELLABLE');
+  });
+});

@@ -531,7 +531,22 @@ export class FinanceService {
     const deals = await db.commissionObligation.findMany({ where: { id: { in: inv.lines.map((l) => l.obligationId) } },
       select: { id: true, side: true, deal: { select: { dealCode: true } } } });
     const byObligation = new Map(deals.map((d) => [d.id, d]));
+    // Staff only: the allocations and write-offs on each line, so Finance can propose reversing one (§13.12). Read-only.
+    const lineIds = inv.lines.map((l) => l.id);
+    const [allocs, wos] = staff ? await Promise.all([
+      db.commissionPaymentAllocation.findMany({ where: { lineId: { in: lineIds } }, orderBy: { at: 'asc' } }),
+      db.commissionLineWriteoff.findMany({ where: { lineId: { in: lineIds } }, orderBy: { at: 'asc' } }),
+    ]) : [[], []];
+    const reversedAllocs = new Set(allocs.map((a) => a.reversesAllocationId).filter(Boolean));
+    const reversedWos = new Set(wos.map((w) => w.reversesWriteoffId).filter(Boolean));
+    const activity = (lineId: string) => (staff ? {
+      allocations: allocs.filter((a) => a.lineId === lineId).map((a) => ({ id: a.id, kind: a.kind, payment_id: a.paymentId, amount_paise: a.amountPaise.toString(),
+        at: a.at, reversed: reversedAllocs.has(a.id) })),
+      writeoffs: wos.filter((w) => w.lineId === lineId).map((w) => ({ id: w.id, kind: w.kind, amount_paise: w.amountPaise.toString(), gst_paise: w.gstPaise.toString(),
+        accounting_treatment: w.accountingTreatment, gst_treatment: w.gstTreatment, at: w.at, reversed: reversedWos.has(w.id) })),
+    } : {});
     const lines = await Promise.all(inv.lines.map(async (l) => ({
+      ...activity(l.id),
       id: l.id, obligation_id: l.obligationId, deal_code: byObligation.get(l.obligationId)?.deal.dealCode ?? null, side: byObligation.get(l.obligationId)?.side ?? null,
       kind: l.kind, status: l.status, amount_paise: l.amountPaise.toString(), gst_paise: l.gstPaise.toString(), tax_treatment: l.taxTreatment,
       outstanding_paise: l.status === 'active' && OPEN_INVOICE.includes(inv.status) ? (await this.lineBalance(db, l.id)).ib.toString() : null,

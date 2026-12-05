@@ -299,6 +299,28 @@ describe('M5 cancellation, waivers, write-offs and refunds (§9.10, §11.15, §1
     expect((await obligation(buyer)).balancePaise).toBe(-11800n);
     expect((await reconcile()).ok).toBe(true);
   });
+
+  it('Phase 8: an approved, unpaid credit refund can be cancelled through maker-checker; a paid one cannot', async () => {
+    const { buyer } = await accrued();
+    const inv = await issuedInvoice(buyer);
+    const pid = await recordVerified(70800n, 'SYNRTGS0P8C');
+    await post(t.finance, `/admin/commission/payments/${pid}/allocate`, { line_id: inv.lines[0].id, amount_paise: '70800' });
+    const c = await post(t.finance, `/admin/commission/obligations/${buyer}/correct`, { amount_paise: '-10000', document_ref: 'SYN-CN-P8',
+      reason: 'Rate applied in error (synthetic)' });
+    expect((await approve(c.body.id)).status).toBe(200);
+    const rq = await post(t.finance, `/admin/commission/obligations/${buyer}/credit-refund`, { line_id: inv.lines[0].id, amount_paise: '11800',
+      payee_bank_verification_ref: 'SYN-BANK-VERIFIED-P8', reason: 'Refund the credit (synthetic)' });
+    expect((await approve(rq.body.id)).status).toBe(200);
+    const refundId = rq.body.target_id as string;
+    const cancel = await post(t.finance, `/admin/commission/credit-refunds/${refundId}/cancel`, { reason: 'Payer asked to keep the credit (synthetic)' });
+    expect(cancel.status).toBe(202);
+    expect((await approve(cancel.body.id)).status).toBe(200);
+    expect((await ctx.owner.commissionCreditRefund.findUniqueOrThrow({ where: { id: refundId } })).status).toBe('cancelled');
+    expect((await obligation(buyer)).balancePaise).toBe(-11800n); // the credit stays with the payer
+    expect((await reconcile()).ok).toBe(true);
+    const again = await post(t.finance, `/admin/commission/credit-refunds/${refundId}/cancel`, { reason: 'Second attempt (synthetic)' });
+    expect(again.body.error.code).toBe('REFUND_NOT_APPROVED');
+  });
 });
 
 describe('M5 reversal of a paid obligation (§9.8, §11.15)', () => {
