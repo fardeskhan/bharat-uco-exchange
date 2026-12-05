@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@ucoex/database';
 import * as argon2 from 'argon2';
 import type { Response } from 'express';
 import { authenticator } from 'otplib';
@@ -24,6 +25,21 @@ const RESET_TOKEN_MS = 30 * 60 * 1000; // §16.5
 const MFA_CHALLENGE_MS = 5 * 60 * 1000;
 const LOCK_AFTER = 5; // §11.1, §16.5
 const ARGON_OPTS = { type: argon2.argon2id } as const;
+export const MOBILE_TAKEN_MESSAGE =
+  'This mobile number is already registered. Please use a different mobile number or sign in to your existing account.';
+
+/** A unique-constraint violation (P2002) on one of the named indexes or fields. The users.mobile_e164 index is a partial
+ *  index created in SQL, so Prisma may name it in the error metadata or only in the message; both are checked. */
+function isUniqueViolation(e: unknown, needles: string[]): boolean {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+    const where = `${JSON.stringify(e.meta ?? {})} ${e.message}`;
+    return needles.some((n) => where.includes(n));
+  }
+  if (e instanceof Prisma.PrismaClientUnknownRequestError) {
+    return e.message.includes('23505') && needles.some((n) => e.message.includes(n));
+  }
+  return false;
+}
 // Used to equalise timing when the email doesn't exist.
 const DUMMY_HASH_PROMISE = argon2.hash('ucoex-timing-equaliser', ARGON_OPTS);
 
@@ -105,6 +121,29 @@ export class AuthService {
     }
     const passwordHash = await argon2.hash(input.password, ARGON_OPTS);
     const token = this.crypto.randomToken();
+    try {
+      await this.createRegisteredUser(input, passwordHash, token, req);
+    } catch (e) {
+      // The database constraints decide, so two simultaneous registrations are handled as safely as sequential ones.
+      if (isUniqueViolation(e, ['users_mobile_e164_key', 'mobile_e164'])) {
+        throw Errors.conflict('MOBILE_ALREADY_EXISTS', MOBILE_TAKEN_MESSAGE);
+      }
+      if (isUniqueViolation(e, ['users_email_key', '"email"'])) {
+        // A simultaneous registration for the same email won the race: the same generic outcome as F-01 (SPEC-12).
+        const winner = await this.prisma.user.findUnique({ where: { email: input.email } });
+        if (winner) {
+          await this.mail.send({ to: winner.email, template: 'account_exists', data: {} });
+          await this.audit.write(this.prisma, { action: 'user.register_duplicate', resourceType: 'user', resourceId: winner.id }, req);
+          return;
+        }
+      }
+      throw e;
+    }
+    await this.mail.send({ to: input.email, template: 'verify_email', data: { token } });
+  }
+
+  private async createRegisteredUser(input: { email: string; password: string; name: string; mobile?: string;
+    consents: { purpose: string; notice_version: string }[] }, passwordHash: string, token: string, req: AppRequest): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: { email: input.email, name: input.name, mobileE164: input.mobile ?? null, passwordHash },
@@ -121,7 +160,6 @@ export class AuthService {
       await this.audit.write(tx, { action: 'user.registered', resourceType: 'user', resourceId: user.id, actorUserId: user.id,
         after: { email: user.email, name: user.name, consents: input.consents } }, req);
     });
-    await this.mail.send({ to: input.email, template: 'verify_email', data: { token } });
   }
 
   async verifyEmail(token: string, req: AppRequest): Promise<void> {
