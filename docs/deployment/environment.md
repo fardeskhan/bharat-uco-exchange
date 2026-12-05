@@ -43,7 +43,8 @@ Status, 30 November 2026: this describes the **staging** deployment with **synth
 | `TURNSTILE_VERIFY_URL` | no | no | Defaults to Cloudflare's siteverify endpoint |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET_PREFIX`, `S3_FORCE_PATH_STYLE` | no | yes | Private object storage (Supabase S3-compatible endpoint on staging). Buckets must be private |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | **yes** | yes | Storage credentials (Supabase S3 access keys) |
-| `RATE_LIMIT_AUTH_PER_MIN`, `RATE_LIMIT_USER_PER_MIN` | no | no (10, 300) | Rate limits. Do not raise them to work around a test |
+| `RATE_LIMIT_AUTH_PER_MIN`, `RATE_LIMIT_USER_PER_MIN` | no | no (10, 300) | Rate limits: sign-in, registration, password reset, MFA and OTP per IP; every signed-in request per user. Do not raise them to work around a test |
+| `RATE_LIMIT_REFRESH_PER_MIN`, `RATE_LIMIT_REFRESH_PER_SESSION_PER_MIN` | no | no (30, 10) | Session renewal (`POST /auth/refresh`) per IP and per session family (decision D6). Separate from the sign-in limit so tabs and offices behind one IP aren't signed out. All limits answer 429 with `Retry-After` |
 
 ### Web (Vercel)
 

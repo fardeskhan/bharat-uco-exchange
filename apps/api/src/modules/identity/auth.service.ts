@@ -10,6 +10,7 @@ import { CryptoService } from '../../platform/crypto.service';
 import { AppError, Errors } from '../../platform/errors';
 import { MailService } from '../../platform/mail.service';
 import { PrismaService } from '../../platform/prisma.service';
+import { RateLimitService } from '../../platform/rate-limit.service';
 import { AppRequest, clientIp } from '../../platform/request';
 import { ACCESS_TOKEN_TTL_SECONDS, TokenService } from '../../platform/token.service';
 import { MfaService } from './mfa.service';
@@ -61,6 +62,7 @@ export class AuthService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly mfa: MfaService,
     private readonly otp: OtpService,
+    private readonly limiter: RateLimitService,
   ) {}
 
   // ───────── Mobile OTP sign-in (P1 brought forward; TM-I4, TM-T11) ─────────
@@ -322,6 +324,9 @@ export class AuthService {
     if (session.expiresAt < new Date()) throw Errors.unauthenticated();
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: session.userId } });
     if (user.status !== 'active' && user.status !== 'pending_verification') throw Errors.unauthenticated();
+    // D6: per-session renewal limit, counted after reuse detection (a replayed token still revokes the family) and before rotation
+    // (a refused renewal leaves the current token valid, so the client can retry after Retry-After).
+    await this.limiter.hit(`session:refresh:${session.familyId}`, this.config.RATE_LIMIT_REFRESH_PER_SESSION_PER_MIN);
 
     const rotated = await this.prisma.userSession.updateMany({ where: { id: session.id, revokedAt: null },
       data: { revokedAt: new Date(), revokeReason: 'rotated', lastUsedAt: new Date() } });

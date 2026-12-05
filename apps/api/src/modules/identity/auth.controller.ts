@@ -80,7 +80,7 @@ export class AuthController {
     return { status: 'enabled', recovery_codes: r.recovery_codes }; // shown once; only HMACs are stored
   }
 
-  @Public() @RateLimit('auth') @Post('refresh') @HttpCode(200)
+  @Public() @RateLimit('refresh') @Post('refresh') @HttpCode(200)
   async refresh(@Req() req: AppRequest, @Res({ passthrough: true }) res: Response) {
     return this.auth.refresh(req, res);
   }

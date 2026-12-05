@@ -25,6 +25,8 @@ None of these is ops-verified.
 
 `IpRateLimitGuard`, then `AuthGuard`, then `PolicyGuard`, then the idempotency interceptor, then the controller.
 
+- **IpRateLimitGuard:** per-IP fixed one-minute windows in Postgres (`rate_limit_buckets`). Two buckets (decision D6, 5 Dec 2026): `auth` for registration, e-mail verification, login, MFA verify, password forgot/change/reset and mobile OTP (`RATE_LIMIT_AUTH_PER_MIN`, 10); `refresh` for `POST /auth/refresh` (`RATE_LIMIT_REFRESH_PER_MIN`, 30). Renewal is also limited per session family inside `AuthService.refresh` (`RATE_LIMIT_REFRESH_PER_SESSION_PER_MIN`, 10), counted after refresh-token reuse detection and before rotation, so a refused renewal leaves the presented token valid. Every limit answers `429 RATE_LIMITED` with `Retry-After` (seconds to the end of the window). This departs from the v3.2 rate-limiting table ("auth endpoints 10/min per IP") for renewal only; see `planning/frontend-audit-2026-12-02.md` D6.
+
 - **AuthGuard:** a bearer access token (Ed25519 JWT in memory); a live session row; e-mail verified unless the route allows otherwise; a per-user rate limit.
 - **PolicyGuard:**
   - `@OrgPermission(p)`: the X-Org-Id membership and role permission; anything outside the org is a 404 (SPEC-03).

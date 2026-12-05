@@ -73,6 +73,10 @@ const schema = z.object({
   // otherwise share one rate-limit bucket). Never more than the real number of hops: extra hops let clients spoof their address.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(3).default(0),
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().positive().default(10),
+  // D6 (5 Dec 2026): session renewal (POST /auth/refresh) has its own bucket, so page loads and tabs behind one office IP don't use up
+  // the sign-in limit (and the other way round). Also limited per session family, so one stolen cookie can't renew without bound.
+  RATE_LIMIT_REFRESH_PER_MIN: z.coerce.number().int().positive().default(30),
+  RATE_LIMIT_REFRESH_PER_SESSION_PER_MIN: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_USER_PER_MIN: z.coerce.number().int().positive().default(300),
 });
 
