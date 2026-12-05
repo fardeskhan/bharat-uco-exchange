@@ -15,3 +15,4 @@ database/generated/
 
 .staging-secrets.txt
 .staging-secrets-render.txt
+.generate-staging-secrets.cjs
