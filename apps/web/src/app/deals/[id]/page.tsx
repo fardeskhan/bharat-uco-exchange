@@ -5,16 +5,17 @@ import { useParams } from 'next/navigation';
 import { api, json } from '@/lib/api';
 import { ClientError } from '@/lib/errors';
 import { dealSteps } from '@/lib/dashboard';
-import { formatDate, formatDateTime, formatRupees, humanize, KG_PATTERN, parseKg, parseRupees, RUPEE_PATTERN } from '@/lib/format';
+import { dealTerms, formatDate, formatDateTime, formatRupees, humanize, KG_PATTERN, parseKg, parseRupees, RUPEE_PATTERN, sentenceCase } from '@/lib/format';
 import { Icon } from '@/components/icons';
 import { Timeline } from '@/components/kit';
-import { COMMISSION_STATUS, DEAL_STATUS, label, SETTLEMENT_STATUS } from '@/lib/labels';
+import { COMMISSION_STATUS, label } from '@/lib/labels';
 import { can } from '@/lib/permissions';
 import { filesIn, requireFiles, uploadFiles } from '@/lib/upload';
 import { useAction } from '@/lib/use-action';
 import { useLoad } from '@/lib/use-load';
 import { orgHref, useOrgSelection } from '@/lib/use-org';
 import { Alerts, OrgGate, SectionError } from '@/components/ui';
+import { StatusBadge, useConfirm } from '@/components/ds';
 
 // §13.8 DealPass page. Three separate badges with fixed labels (§9.2 rule 6): "Deal", "Settlement (offline, between parties)",
 // "COSMY commission, your side". There is no combined "fully paid" indicator. Contacts appear only after both owners accept the
@@ -37,16 +38,8 @@ interface Confirmation { type: string; version_id: string; side: 'buyer' | 'sell
 interface Contact { organization: { legal_name: string; city: string | null; district: string | null; state: string | null; pincode: string | null };
   contacts: { name: string; email: string; mobile: string | null }[] }
 
-const terms = (t: Version['terms']) => [...Object.entries(t.quality ?? {}), ...Object.entries(t.delivery ?? {})].map(([k, v]) => `${humanize(k)}: ${v}`).join(' · ');
+const terms = dealTerms;
 
-function reasonPrompt(question: string, { optional = false } = {}): string | null | undefined {
-  const v = window.prompt(question);
-  if (v === null) return null; // cancelled
-  const t = v.trim();
-  if (!t && optional) return undefined;
-  if (t.length < 5) throw new ClientError('The reason must be at least 5 characters.');
-  return t;
-}
 
 function DealView() {
   const { id } = useParams<{ id: string }>();
@@ -73,6 +66,7 @@ function DealView() {
     await Promise.all([core.reload(), dets.reload(), settlements.reload(), obligations.reload()]);
   }, [core, dets, settlements, obligations]);
   const { busy, error, notice, run, setError } = useAction(reloadAll);
+  const { confirm, askReason, dialog: confirmDialog } = useConfirm();
 
   if (!orgId || !core.data) {
     return (
@@ -83,8 +77,9 @@ function DealView() {
 
   const { deal, versions, confirmations } = core.data;
   const post = (path: string, key: string, body: object = {}) => api(`/deals/${id}${path}`, { method: 'POST', orgId, idempotencyKey: key, ...json(body) });
-  /** Prompts can throw (too-short reason); report that like any other error. */
-  const guarded = (fn: () => void) => { try { fn(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } };
+  /** Form checks can throw before anything is sent (bad quantity, missing evidence); report that like any other error. */
+  const guarded = (fn: () => void | Promise<void>) => { Promise.resolve().then(fn).catch((e) => setError(e instanceof Error ? e.message : String(e))); };
+  const hash = (h: string) => <><br />Content hash: <code className="break-all text-xs">{h}</code></>;
 
   const mayPropose = can(org, 'deal:propose');
   const mayAccept = can(org, 'deal:accept');
@@ -111,14 +106,15 @@ function DealView() {
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm"><Link className="muted hover:underline" href={orgHref('/deals?view=orders', orgId)}>Orders</Link> <span className="muted">/</span> {deal.deal_code}</p>
           <h1 className="mt-1 text-[26px] font-bold">Order #{deal.deal_code}</h1>
           <p className="muted">UCO{(inForce ?? current) ? ` · ${(inForce ?? current)!.qty_kg} kg` : ''} · you are the {deal.my_side}</p>
         </div>
-        <span className={`badge ${deal.status === 'negotiating' ? 'badge-blue' : ['rejected', 'cancelled', 'voided', 'expired', 'withdrawn'].includes(deal.status) ? 'badge-red' : 'badge-green'} px-3 py-1 text-sm`}>
-          {label(DEAL_STATUS, deal.status)}</span>
+        <StatusBadge domain="deal" status={deal.status} className="px-3 py-1 text-sm" />
+
       </div>
       {deal.status !== 'negotiating' && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -146,8 +142,8 @@ function DealView() {
           </section>
         </div>)}
       <section className="card flex flex-wrap gap-2" aria-label="Status">
-        <span className="chip">Deal: {label(DEAL_STATUS, deal.status)}</span>
-        <span className="chip">Settlement (offline, between parties): {label(SETTLEMENT_STATUS, deal.settlement_status)}</span>
+        <span className="chip">Deal: <StatusBadge domain="deal" status={deal.status} /></span>
+        <span className="chip">Settlement (offline, between parties): <StatusBadge domain="settlement" status={deal.settlement_status} /></span>
         <span className="chip">COSMY Group commission, your side: {commissionBadge}</span>
         {deal.dispute_hold && <span className="chip">On hold: a dispute is open</span>}
         {deal.eway_bill_missing_at && <span className="chip">E-way bill missing at dispatch: flagged for COSMY Group Compliance (P-10)</span>}
@@ -169,19 +165,20 @@ function DealView() {
             <p>Accepted by: {iAccepted ? 'you' : 'not you yet'} · {theyAccepted ? 'the other party' : 'not the other party yet'}. Both owners must accept this same version.</p>)}
           {deal.status === 'negotiating' && (
             <div className="flex flex-wrap gap-2">
-              {mayAccept && !iAccepted && <button className="btn" disabled={busy} onClick={() => {
-                if (window.confirm(`Accept version ${current.version_no}: ${current.qty_kg} kg at ${formatRupees(current.price_paise_per_kg)}/kg?\n\nHash ${current.content_hash}\n\nThis is binding when both owners accept it.`)) {
+              {mayAccept && !iAccepted && <button className="btn" disabled={busy} onClick={async () => {
+                if (await confirm({ title: `Accept version ${current.version_no}?`, confirmLabel: 'Accept these terms',
+                  description: <>{current.qty_kg} kg at {formatRupees(current.price_paise_per_kg)}/kg. This is binding when both owners accept the same version.{hash(current.content_hash)}</> })) {
                   void run('accept', (k) => post('/accept', k, { version_id: current.id, content_hash: current.content_hash }), 'Your acceptance is recorded.');
                 }
               }}>Accept these terms</button>}
               {!mayAccept && <p className="muted">Only the owner can accept terms.</p>}
-              {mayPropose && current.proposed_by_org_id !== myOrg && <button className="btn" disabled={busy} onClick={() => guarded(() => {
-                const reason = reasonPrompt('Reason for rejecting (optional, at least 5 characters)', { optional: true });
-                if (reason === null) return;
-                if (window.confirm('Reject this proposal? The negotiation ends.')) void run('reject', (k) => post('/reject', k, reason ? { reason } : {}), 'Rejected.');
-              })}>Reject</button>}
-              {mayPropose && current.proposed_by_org_id === myOrg && !theyAccepted && <button className="btn" disabled={busy} onClick={() => {
-                if (window.confirm('Withdraw your proposal? The negotiation ends.')) void run('withdraw', (k) => post('/withdraw', k), 'Withdrawn.');
+              {mayPropose && current.proposed_by_org_id !== myOrg && <button className="btn" disabled={busy} onClick={async () => {
+                const reason = await askReason({ title: 'Reject this proposal?', description: 'The negotiation ends.', label: 'Reason for rejecting',
+                  optional: true, confirmLabel: 'Reject proposal', tone: 'danger' });
+                if (reason !== null) void run('reject', (k) => post('/reject', k, reason ? { reason } : {}), 'Rejected.');
+              }}>Reject</button>}
+              {mayPropose && current.proposed_by_org_id === myOrg && !theyAccepted && <button className="btn" disabled={busy} onClick={async () => {
+                if (await confirm({ title: 'Withdraw your proposal?', description: 'The negotiation ends.', confirmLabel: 'Withdraw', tone: 'danger' })) void run('withdraw', (k) => post('/withdraw', k), 'Withdrawn.');
               }}>Withdraw</button>}
             </div>)}
           {mayPropose && deal.status === 'negotiating' && current.proposed_by_org_id !== myOrg && (
@@ -196,13 +193,14 @@ function DealView() {
             </form>)}
           {mayAccept && deal.amendment_pending && (
             <div className="flex flex-wrap gap-2">
-              {!iAccepted && <button className="btn" disabled={busy} onClick={() => {
-                if (window.confirm(`Accept amendment version ${current.version_no}?\n\nHash ${current.content_hash}`)) {
+              {!iAccepted && <button className="btn" disabled={busy} onClick={async () => {
+                if (await confirm({ title: `Accept amendment version ${current.version_no}?`, confirmLabel: 'Accept amendment',
+                  description: <>It takes effect when both owners accept it.{hash(current.content_hash)}</> })) {
                   void run('amend-accept', (k) => post(`/amendments/${current.id}/accept`, k, { content_hash: current.content_hash }), 'Amendment acceptance recorded.');
                 }
               }}>Accept amendment</button>}
-              <button className="btn" disabled={busy} onClick={() => {
-                if (window.confirm('Decline this amendment? The terms in force stay as they are.')) {
+              <button className="btn" disabled={busy} onClick={async () => {
+                if (await confirm({ title: 'Decline this amendment?', description: 'The terms in force stay as they are.', confirmLabel: 'Decline amendment', tone: 'danger' })) {
                   void run('amend-decline', (k) => post(`/amendments/${current.id}/decline`, k), 'Amendment declined.');
                 }
               }}>Decline</button>
@@ -222,12 +220,13 @@ function DealView() {
       {mayPropose && deal.status === 'accepted' && deal.my_side === 'seller' && !deal.dispute_hold && (
         <form className="card grid gap-2 text-sm sm:grid-cols-2" onSubmit={(e) => {
           e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
-          guarded(() => { // check everything and confirm before any file is uploaded
+          guarded(async () => { // check everything and confirm before any file is uploaded
             const qty = parseKg(String(f.get('qty')), 'dispatched quantity');
             const eway = String(f.get('eway') ?? '').trim();
             if (eway && !/^\d{12}$/.test(eway)) throw new ClientError('The e-way bill number has 12 digits.');
             const files = requireFiles(filesIn(form, 'evidence'), { what: 'evidence photo or document' });
-            if (!window.confirm(`Record dispatch of ${qty} kg${eway ? '' : ' without an e-way bill number (COSMY Group Compliance will be told)'}?`)) return;
+            if (!(await confirm({ title: `Record dispatch of ${qty} kg?`, confirmLabel: 'Record dispatch',
+              description: eway ? undefined : 'No e-way bill number was entered. COSMY Group Compliance will be told.' }))) return;
             void run('dispatch', async (k) => post('/dispatch', k, { qty_kg: qty, evidence_file_ids: await uploadFiles(orgId, 'evidence', files),
               ...(eway ? { eway_bill_no: eway } : {}) }), 'Dispatch recorded.');
           });
@@ -242,10 +241,10 @@ function DealView() {
       {mayPropose && deal.status === 'dispatched' && deal.my_side === 'buyer' && !deal.dispute_hold && (
         <form className="card grid gap-2 text-sm sm:grid-cols-2" onSubmit={(e) => {
           e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
-          guarded(() => {
+          guarded(async () => {
             const qty = parseKg(String(f.get('qty')), 'received quantity');
             const files = requireFiles(filesIn(form, 'evidence'), { what: 'evidence photo or document' });
-            if (!window.confirm(`Record receipt of ${qty} kg?`)) return;
+            if (!(await confirm({ title: `Record receipt of ${qty} kg?`, confirmLabel: 'Confirm receipt' }))) return;
             void run('receive', async (k) => post('/receive', k, { qty_kg: qty, evidence_file_ids: await uploadFiles(orgId, 'evidence', files) }),
               'Receipt recorded.');
           });
@@ -260,8 +259,8 @@ function DealView() {
         <section className="card space-y-2 text-sm">
           <h2 className="font-semibold">Cancel before dispatch</h2>
           {deal.cancel_requested_by_org_id && deal.cancel_requested_by_org_id !== myOrg
-            ? <button className="btn" disabled={busy} onClick={() => {
-                if (window.confirm('Agree to cancel this deal? The reservation is released.')) void run('cancel-agree', (k) => post('/cancel-agree', k), 'Deal cancelled; the reservation is released.');
+            ? <button className="btn" disabled={busy} onClick={async () => {
+                if (await confirm({ title: 'Agree to cancel this deal?', description: 'The reservation is released.', confirmLabel: 'Agree to cancel', tone: 'danger' })) void run('cancel-agree', (k) => post('/cancel-agree', k), 'Deal cancelled; the reservation is released.');
               }}>Agree to cancel</button>
             : deal.cancel_requested_by_org_id ? <p className="muted">You asked to cancel. The other party must agree; COSMY Group Compliance has been told.</p>
             : <form className="grid gap-2 sm:grid-cols-3" onSubmit={(e) => {
@@ -296,14 +295,18 @@ function DealView() {
             </form>)}
           {deal.my_side === 'buyer' && deal.quality_status === 'pending' && (
             <div className="space-y-2">
-              {mayAccept && <button className="btn" disabled={busy} onClick={() => {
-                if (window.confirm('Accept the quality of this delivery?')) void run('quality-accept', (k) => post('/quality/accept', k), 'Quality accepted.');
+              {mayAccept && <button className="btn" disabled={busy} onClick={async () => {
+                if (await confirm({ title: 'Accept the quality of this delivery?', confirmLabel: 'Accept quality' })) void run('quality-accept', (k) => post('/quality/accept', k), 'Quality accepted.');
               }}>Accept quality</button>}
               {mayPropose && (
                 <form className="grid gap-2 sm:grid-cols-3" onSubmit={(e) => {
                   e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
-                  void run('quality-dispute', async (k) => post('/quality/dispute', k, { reason: String(f.get('reason')).trim(), evidence_file_ids: await evidence(form) }),
-                    'Quality dispute opened.');
+                  guarded(async () => {
+                    if (!(await confirm({ title: 'Open a quality dispute?', confirmLabel: 'Open dispute', tone: 'danger',
+                      description: 'COSMY Group reviews it with both parties. The deal cannot complete while the dispute is open.' }))) return;
+                    await run('quality-dispute', async (k) => post('/quality/dispute', k, { reason: String(f.get('reason')).trim(), evidence_file_ids: await evidence(form) }),
+                      'Quality dispute opened.');
+                  });
                 }}>
                   <input className="input" name="reason" required minLength={5} placeholder="What is wrong with the quality?" aria-label="Quality problem" />
                   <input className="input" type="file" name="evidence" multiple accept="image/jpeg,image/png,image/webp,application/pdf" aria-label="Evidence" />
@@ -311,8 +314,9 @@ function DealView() {
                 </form>)}
             </div>)}
           {mayAccept && deal.status === 'quantity_final' && det && !det.is_provisional && inForce && ['accepted', 'adjusted'].includes(deal.quality_status) && !deal.dispute_hold && (
-            <button className="btn" disabled={busy} onClick={() => {
-              if (window.confirm(`Waive the rest of the claim window for your organization?\n\nAfter both sides waive, quantity, quality and non-delivery claims are no longer possible on this determination (${det.final_qty_kg} kg). Appeal rights on resolved disputes and commission disputes are not affected.`)) {
+            <button className="btn" disabled={busy} onClick={async () => {
+              if (await confirm({ title: 'Waive the rest of the claim window?', confirmLabel: 'Waive claim window', tone: 'danger',
+                description: `For your organization. After both sides waive, quantity, quality and non-delivery claims are no longer possible on this determination (${det.final_qty_kg} kg). Appeal rights on resolved disputes and commission disputes are not affected.` })) {
                 void run('waiver', (k) => post('/claim-waiver', k, { determination_id: det.id, content_hash: inForce.content_hash }), 'Your waiver is recorded.');
               }
             }}>Waive the claim window</button>)}
@@ -343,17 +347,19 @@ function DealView() {
           <p className="muted">Reported by the parties. COSMY Group does not process, hold or verify these funds, and settlement never changes COSMY Group commission.</p>
           <SectionError what="settlement reports" error={settlements.error} />
           <ul className="space-y-1">{(settlements.data?.records ?? []).map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-2">{formatRupees(s.reported_amount_paise)} · {s.method} · {s.settled_on} · <span className="chip">{s.status}</span>
+            <li key={s.id} className="flex flex-wrap items-center gap-2">{formatRupees(s.reported_amount_paise)} · {sentenceCase(s.method)} · {formatDate(s.settled_on)} · <StatusBadge domain="settlement" status={s.status} />
               {mayReport && s.status === 'reported' && s.reported_by_org_id !== myOrg && <>
-                <button className="btn" disabled={busy} onClick={() => {
-                  if (window.confirm(`Confirm that ${formatRupees(s.reported_amount_paise)} was settled on ${s.settled_on}?`)) {
+                <button className="btn" disabled={busy} onClick={async () => {
+                  if (await confirm({ title: `Confirm ${formatRupees(s.reported_amount_paise)} settled on ${s.settled_on}?`, confirmLabel: 'Confirm settlement',
+                    description: 'You confirm the other party’s report of an offline payment. COSMY Group does not handle these funds.' })) {
                     void run(`confirm-${s.id}`, (k) => api(`/settlements/${s.id}/confirm`, { method: 'POST', orgId, idempotencyKey: k }), 'Confirmed.');
                   }
                 }}>Confirm</button>
-                <button className="btn" disabled={busy} onClick={() => guarded(() => {
-                  const note = reasonPrompt('Why do you contest this report? (at least 5 characters)');
+                <button className="btn" disabled={busy} onClick={async () => {
+                  const note = await askReason({ title: 'Contest this settlement report?', description: 'A dispute is opened for COSMY Group to review.',
+                    label: 'Why do you contest it?', confirmLabel: 'Contest report', tone: 'danger' });
                   if (note) void run(`contest-${s.id}`, (k) => api(`/settlements/${s.id}/contest`, { method: 'POST', orgId, idempotencyKey: k, ...json({ note }) }), 'Contested; a dispute is open.');
-                })}>Contest</button></>}
+                }}>Contest</button></>}
             </li>))}</ul>
           {mayReport && (
             <form className="grid gap-2 sm:grid-cols-5" onSubmit={(e) => {
@@ -365,7 +371,7 @@ function DealView() {
               }, 'Settlement reported.').then((ok) => { if (ok) form.reset(); });
             }}>
               <input className="input" name="amount" required pattern={RUPEE_PATTERN} placeholder="Amount (₹)" aria-label="Amount" />
-              <select className="input" name="method" aria-label="Method">{['NEFT', 'RTGS', 'IMPS', 'UPI', 'cheque', 'cash', 'other'].map((m) => <option key={m}>{m}</option>)}</select>
+              <select className="input" name="method" aria-label="Method">{['NEFT', 'RTGS', 'IMPS', 'UPI', 'cheque', 'cash', 'other'].map((m) => <option key={m} value={m}>{sentenceCase(m)}</option>)}</select>
               <input className="input" type="date" name="date" required aria-label="Settled on" />
               <select className="input" name="payer" aria-label="Who paid"><option value="buyer">Buyer paid seller</option><option value="seller">Seller refunded buyer</option></select>
               <input className="input" name="ref" placeholder="Reference (optional)" aria-label="Reference" />

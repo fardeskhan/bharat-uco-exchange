@@ -13,6 +13,7 @@ import { orgHref, useOrgSelection } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
 import { EmptyState } from '@/components/kit';
 import { Alerts, OrgGate } from '@/components/ui';
+import { StatusBadge, statusOf, useConfirm } from '@/components/ds';
 
 // My listings (reference screens 10 and 11): the aggregator's marketplace offers (§13.7). An offer is availability only;
 // stock is reserved when both parties accept a DealPass. "Bids" on the reference are DealPass proposals (gap G-04).
@@ -22,7 +23,6 @@ interface Offer { id: string; lot_code?: string; lot_id: string; status: string;
   valid_until: string; district: string | null; delivery_terms: string | null; quality: Record<string, string> | null; open_proposals?: number; published_at: string | null }
 
 const STEPS = ['Details', 'Quality', 'Pricing', 'Review'] as const;
-const STATUS_BADGE: Record<string, string> = { published: 'badge-green', draft: 'badge-blue', paused: 'badge-amber', closed: '', expired: 'badge-red' };
 
 function Stepper({ at }: { at: number }) {
   return (
@@ -42,6 +42,7 @@ function CreateListing({ orgId, lots, onDone }: { orgId: string; lots: Lot[]; on
   const [step, setStep] = useState(0);
   const [v, setV] = useState({ lot_id: lots[0]?.id ?? '', qty: '', min: '', district: '', ffa: '5.0', moisture: '1.0', price: '', valid: '', terms: 'Ex works' });
   const { busy, error, run, setError } = useAction(onDone);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const lot = lots.find((l) => l.id === v.lot_id);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
 
@@ -67,6 +68,7 @@ function CreateListing({ orgId, lots, onDone }: { orgId: string; lots: Lot[]; on
 
   return (
     <section className="card space-y-6">
+      {confirmDialog}
       <div><h2 className="text-xl font-bold">Create UCO Listing</h2><p className="muted">List your available UCO for verified buyers</p></div>
       <Stepper at={step} />
       {error && <p className="error text-sm" role="alert">{error}</p>}
@@ -93,14 +95,15 @@ function CreateListing({ orgId, lots, onDone }: { orgId: string; lots: Lot[]; on
         {step === 3 && (
           <dl className="grid gap-3 text-sm sm:col-span-2 sm:grid-cols-2">
             {[['Lot', lot?.lot_code], ['Quantity', `${v.qty} kg`], ['Minimum order', v.min ? `${v.min} kg` : '—'], ['Location', v.district || '—'],
-              ['Quality', `FFA ≤ ${v.ffa}% · Moisture ≤ ${v.moisture}%`], ['Indicative price', v.price ? `₹${v.price} / kg` : '—'], ['Valid until', v.valid], ['Delivery', v.terms]]
+              ['Quality', `FFA ≤ ${v.ffa}% · Moisture ≤ ${v.moisture}%`], ['Indicative price', v.price ? `₹${v.price} / kg` : '—'], ['Valid until', v.valid ? formatDate(v.valid) : '—'], ['Delivery', v.terms]]
               .map(([k, val]) => <div key={k} className="rounded-lg bg-slate-50 p-3"><dt className="muted">{k}</dt><dd className="font-semibold">{val}</dd></div>)}
           </dl>)}
         <div className="flex flex-wrap gap-3 sm:col-span-2">
           {step > 0 && <button type="button" className="btn btn-secondary" onClick={() => setStep(step - 1)}><Icon name="chevronLeft" size={17} />Back</button>}
           {step < 3 ? <button className="btn flex-1">Next <Icon name="arrowRight" size={17} /></button> : (<>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => save(false)}>Save draft</button>
-            <button type="button" className="btn flex-1" disabled={busy} onClick={() => { if (window.confirm('Publish this listing to verified buyers?')) save(true); }}>Publish listing</button>
+            <button type="button" className="btn flex-1" disabled={busy} onClick={async () => { if (await confirm({ title: 'Publish this listing?', confirmLabel: 'Publish listing',
+              description: 'Verified buyers will be able to see it and send DealPass proposals.' })) save(true); }}>Publish listing</button>
           </>)}
         </div>
       </form>
@@ -160,6 +163,7 @@ function Listings() {
   const offers = useLoad(orgId && mayOffer ? offersL : null);
   const lots = useLoad(orgId && mayOffer && creating ? lotsL : null);
   const { busy, error, notice, run } = useAction(offers.reload);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const setParam = (k: string, val: string | null) => {
     const p = new URLSearchParams(params.toString());
     if (val === null) p.delete(k); else p.set(k, val);
@@ -172,6 +176,7 @@ function Listings() {
 
   return (
     <div>
+      {confirmDialog}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div><h1 className="text-[26px] font-bold">My Listings</h1><p className="mt-1 text-[15px] muted">Your UCO offers on the Bharat UCO Exchange marketplace</p></div>
         {mayOffer && !creating && <button className="btn h-10 px-5" onClick={() => setParam('new', '1')}><Icon name="plus" size={18} />List UCO</button>}
@@ -199,7 +204,7 @@ function Listings() {
               <div className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <h2 className="panel-title">Listings</h2>
                 <select className="input max-w-[180px]" aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}>
-                  <option value="">All statuses</option>{['draft', 'published', 'paused', 'closed', 'expired'].map((s) => <option key={s} value={s}>{s}</option>)}</select>
+                  <option value="">All statuses</option>{['draft', 'published', 'paused', 'closed', 'expired'].map((s) => <option key={s} value={s}>{statusOf('offer', s).label}</option>)}</select>
               </div>
               <div className="overflow-x-auto"><table className="table">
                 <thead><tr><th>Lot</th><th>Quantity</th><th>Location</th><th>Price / kg</th><th>Proposals</th><th>Valid for</th><th>Status</th><th /></tr></thead>
@@ -213,12 +218,13 @@ function Listings() {
                       <td>{tonnes([x.qty_offered])} tonnes</td><td>{x.district ?? '—'}</td><td className="font-semibold">{formatRupees(x.indicative_price_paise_per_kg)}</td>
                       <td><span className="badge badge-green">{x.open_proposals ?? 0}</span></td>
                       <td>{x.status === 'published' ? <span className="badge badge-red"><Icon name="clock" size={13} />{timeLeft(x.valid_until, now)}</span> : formatDate(x.valid_until)}</td>
-                      <td><span className={`badge ${STATUS_BADGE[x.status] ?? ''}`}>{x.status}</span></td>
+                      <td><StatusBadge domain="offer" status={x.status} /></td>
                       <td className="space-x-1 whitespace-nowrap">
                         {['draft', 'paused'].includes(x.status) && <button className="btn btn-sm" disabled={busy} onClick={() => act(x.id, 'publish', 'Listing published.')}>Publish</button>}
                         {x.status === 'published' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(x.id, 'pause', 'Listing paused.')}>Pause</button>}
                         {!['closed', 'expired'].includes(x.status) && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => {
-                          if (window.confirm('Close this listing? It can no longer be published.')) act(x.id, 'close', 'Listing closed.');
+                          void confirm({ title: 'Close this listing?', description: 'It can no longer be published.', confirmLabel: 'Close listing', tone: 'danger' })
+                            .then((yes) => { if (yes) act(x.id, 'close', 'Listing closed.'); });
                         }}>Close</button>}
                       </td>
                     </tr>))}

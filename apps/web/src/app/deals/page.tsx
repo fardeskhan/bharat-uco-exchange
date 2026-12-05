@@ -5,11 +5,11 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { ACTIVE_ORDER, tonnes } from '@/lib/dashboard';
 import { formatDate } from '@/lib/format';
-import { DEAL_STATUS, label } from '@/lib/labels';
 import { useLoad } from '@/lib/use-load';
 import { orgHref, useOrgSelection } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
 import { Alerts, OrgGate } from '@/components/ui';
+import { Badge, StatusBadge } from '@/components/ds';
 
 // §13.8 DealPass list for one of the caller's organisations (buyer or seller side). Counterparty identity is not shown here (B20).
 // Views (sidebar): "Bids & Offers" = negotiating proposals; "Orders" = accepted until completion; "All".
@@ -19,8 +19,6 @@ interface DealRow { id: string; deal_code: string; status: string; quality_statu
 
 const VIEWS = { negotiating: 'Bids & Offers', orders: 'Orders', all: 'All DealPasses' } as const;
 type View = keyof typeof VIEWS;
-const BADGE: Record<string, string> = { negotiating: 'badge-blue', accepted: 'badge-green', dispatched: 'badge-amber', received: 'badge-amber',
-  quantity_final: 'badge-green', completed: 'badge-green', rejected: 'badge-red', cancelled: 'badge-red', voided: 'badge-red' };
 
 function inView(d: DealRow, v: View): boolean {
   if (v === 'negotiating') return d.status === 'negotiating';
@@ -70,9 +68,9 @@ function DealsList() {
                 <tr key={d.id}>
                   <td className="font-semibold">{d.deal_code}</td><td className="capitalize">{d.my_side}</td>
                   <td>{d.final_qty_kg ? `${tonnes([d.final_qty_kg])} tonnes` : '—'}</td>
-                  <td className="space-x-1"><span className={`badge ${BADGE[d.status] ?? ''}`}>{label(DEAL_STATUS, d.status)}</span>
-                    {d.dispute_hold && <span className="badge badge-red">On hold (dispute)</span>}
-                    {d.amendment_pending && <span className="badge badge-amber">Amendment pending</span>}</td>
+                  <td className="space-x-1"><StatusBadge domain="deal" status={d.status} />
+                    {d.dispute_hold && <Badge tone="danger">On hold (dispute)</Badge>}
+                    {d.amendment_pending && <Badge tone="warning">Amendment pending</Badge>}</td>
                   <td>{formatDate(d.created_at)}</td>
                   <td><Link className="btn btn-secondary btn-sm" href={orgHref(`/deals/${d.id}`, orgId)}>Open</Link></td>
                 </tr>))}

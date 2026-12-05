@@ -94,11 +94,11 @@ export function LineChart({ points, height = 220, format = (v: number) => String
       </defs>
       {geo.ticks.map((tv, i) => (
         <g key={i}><line x1={L} x2={W - R} y1={yOf(tv)} y2={yOf(tv)} stroke="#eef1f4" />
-          <text x={L - 6} y={yOf(tv) + 4} fontSize="11" textAnchor="end" fill="#64748b">{format(tv)}</text></g>))}
+          <text x={L - 6} y={yOf(tv) + 4} fontSize="11" textAnchor="end" fill="var(--muted)">{format(tv)}</text></g>))}
       <path d={geo.area} fill="url(#cosmy-area)" />
       <path d={geo.d} fill="none" stroke="#157f3c" strokeWidth="2.5" />
       {points.map((p, i) => i % every === 0 || i === last ? (
-        <text key={p.x} x={geo.xy[i].x} y={H - 6} fontSize="11" textAnchor="middle" fill="#64748b">{xLabel(p.x)}</text>) : null)}
+        <text key={p.x} x={geo.xy[i].x} y={H - 6} fontSize="11" textAnchor="middle" fill="var(--muted)">{xLabel(p.x)}</text>) : null)}
       {geo.xy.map((pt, i) => (
         <rect key={i} x={pt.x - 8} y={T} width={16} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} />))}
       <circle cx={geo.xy[shown].x} cy={geo.xy[shown].y} r="5" fill="#157f3c" stroke="#fff" strokeWidth="2" />

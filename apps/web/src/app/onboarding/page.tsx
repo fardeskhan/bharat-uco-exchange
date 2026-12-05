@@ -1,6 +1,7 @@
 'use client';
 import { ChangeEvent, FormEvent, Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useConfirm } from '@/components/ds';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api, json } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
@@ -115,6 +116,7 @@ function Verification({ orgId, onSubmitted }: { orgId: string; onSubmitted: () =
   const docs = useLoad(useCallback(() => api<Doc[]>(`/orgs/${orgId}/documents`, { orgId }), [orgId]));
   const reload = useCallback(async () => { await Promise.all([org.reload(), checklist.reload(), docs.reload()]); }, [org, checklist, docs]);
   const { busy, error, notice, run, setError } = useAction(reload);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [uploading, setUploading] = useState<string | null>(null);
   const [agree, setAgree] = useState(false);
 
@@ -141,10 +143,11 @@ function Verification({ orgId, onSubmitted }: { orgId: string; onSubmitted: () =
     setUploading(null);
   }
 
-  function submit() {
+  async function submit() {
     if (missing.length) { setError(`Upload ${missing.map((m) => m.label).join(', ')} first.`); return; }
     if (!agreed && !agree) { setError('Accept the participant agreement to continue.'); return; }
-    if (!window.confirm('Submit your business for COSMY Group verification? Legal details lock until COSMY Group responds.')) return;
+    if (!(await confirm({ title: 'Submit for COSMY Group verification?', confirmLabel: 'Submit for verification',
+      description: 'Legal details lock until COSMY Group responds.' }))) return;
     void run('submit', async () => {
       if (!agreed) await api(`/orgs/${orgId}/agreement`, { method: 'POST', ...o, ...json({ version: checklist.data!.agreement.current_version }) });
       await api(`/orgs/${orgId}/submit-verification`, { method: 'POST', ...o });
@@ -154,6 +157,7 @@ function Verification({ orgId, onSubmitted }: { orgId: string; onSubmitted: () =
 
   return (
     <StepCard step={3} total={3} title="KYC & Verification" subtitle="Upload required business documents" wide>
+      {confirmDialog}
       {st === 'info_requested' && <p className="mb-4 rounded-lg p-3 text-sm" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>COSMY Group asked for more information. See the notes below, upload the corrected documents and submit again.</p>}
       {st === 'expired' && <p className="mb-4 rounded-lg p-3 text-sm" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>A document has expired. Upload a current one and submit again.</p>}
       <ul className="space-y-3">

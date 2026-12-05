@@ -6,6 +6,8 @@ import { api, json, setAccessToken } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { BrandMark, Icon } from '@/components/icons';
 import { MobileOtpFlow } from '@/components/mobile-otp';
+import { Field } from '@/components/ds';
+import { rules, validate } from '@/lib/validation';
 
 // Sign in (reference screen 02). Two methods, one session model:
 // - Password, then the authenticator code for COSMY Group staff (v3.2 §13.2).
@@ -14,6 +16,7 @@ import { MobileOtpFlow } from '@/components/mobile-otp';
 
 type LoginResult = { access_token: string } | { mfa_required: true; challenge_id: string };
 type Method = 'password' | 'mobile';
+type Errors = { email?: string; password?: string; code?: string; recovery_code?: string };
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,6 +24,7 @@ export default function LoginPage() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
 
   function signedIn(accessToken: string) {
@@ -31,17 +35,26 @@ export default function LoginPage() {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    setBusy(true);
     const f = new FormData(e.currentTarget);
+    const v = (k: string) => String(f.get(k) ?? '');
+    const errors: Errors = challenge
+      ? (useRecovery
+        ? validate({ recovery_code: v('recovery_code') }, { recovery_code: [rules.required('Recovery code'), rules.pattern(/^[A-Za-z0-9\- ]{10,14}$/, 'Enter a recovery code exactly as it was shown (10 to 14 characters).')] })
+        : validate({ code: v('code') }, { code: [rules.required('Code'), rules.pattern(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.')] }))
+      : validate({ email: v('email'), password: v('password') }, { email: [rules.required('Business email'), rules.email()], password: [rules.required('Password')] });
+    setFieldErrors(errors);
+    const first = (['email', 'password', 'code', 'recovery_code'] as const).find((k) => errors[k]);
+    if (first) { document.getElementsByName(first)[0]?.focus(); return; }
+    setBusy(true);
     try {
       if (challenge) {
         // IMPL-28: a single-use recovery code replaces the authenticator code when the device is lost.
-        const factor = useRecovery ? { recovery_code: f.get('recovery_code') } : { code: f.get('code') };
+        const factor = useRecovery ? { recovery_code: v('recovery_code') } : { code: v('code') };
         const r = await api<{ access_token: string }>('/auth/mfa/verify', { method: 'POST', ...json({ challenge_id: challenge, ...factor }) });
         signedIn(r.access_token);
         return;
       }
-      const r = await api<LoginResult>('/auth/login', { method: 'POST', ...json({ email: f.get('email'), password: f.get('password') }) });
+      const r = await api<LoginResult>('/auth/login', { method: 'POST', ...json({ email: v('email').trim(), password: v('password') }) });
       if ('mfa_required' in r) { setChallenge(r.challenge_id); return; }
       signedIn(r.access_token);
     } catch (err) {
@@ -53,7 +66,7 @@ export default function LoginPage() {
 
   const tab = (m: Method, label: string) => (
     <button type="button" role="tab" id={`tab-${m}`} aria-selected={method === m} aria-controls={`panel-${m}`}
-      onClick={() => { setMethod(m); setError(null); }} className="rounded-md px-3 py-2 text-sm font-semibold"
+      onClick={() => { setMethod(m); setError(null); setFieldErrors({}); }} className="rounded-md px-3 py-2 text-sm font-semibold"
       style={method === m ? { background: '#fff', boxShadow: 'var(--shadow)', color: 'var(--text)' } : { color: 'var(--muted)' }}>{label}</button>
   );
 
@@ -80,27 +93,30 @@ export default function LoginPage() {
             COSMY Group staff sign in with a password and authenticator code.</p>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-5" role={challenge ? undefined : 'tabpanel'} id="panel-password" aria-labelledby={challenge ? undefined : 'tab-password'}>
+        <form onSubmit={submit} noValidate className="space-y-5" role={challenge ? undefined : 'tabpanel'} id="panel-password" aria-labelledby={challenge ? undefined : 'tab-password'}>
           {challenge ? (
             <div className="space-y-2">
               {useRecovery ? (
-                <><label className="label" htmlFor="recovery_code">One of your recovery codes (each works once)</label>
-                  <input className="input" id="recovery_code" name="recovery_code" required pattern="[A-Za-z0-9\- ]{10,14}" autoComplete="off" /></>
+                <Field key="recovery" label="One of your recovery codes (each works once)" required error={fieldErrors.recovery_code}>
+                  {(p) => <input className="input" name="recovery_code" maxLength={14} autoComplete="off" autoFocus {...p} />}
+                </Field>
               ) : (
-                <><label className="label" htmlFor="code">6-digit code</label>
-                  <input className="input text-center text-lg tracking-[0.4em]" id="code" name="code" inputMode="numeric" pattern="\d{6}" required autoComplete="one-time-code" /></>
+                <Field key="code" label="6-digit code" required error={fieldErrors.code}>
+                  {(p) => <input className="input text-center text-lg tracking-[0.4em]" name="code" inputMode="numeric" maxLength={6} autoComplete="one-time-code" autoFocus {...p} />}
+                </Field>
               )}
-              <button type="button" className="text-sm underline" onClick={() => setUseRecovery(!useRecovery)}>
+              <button type="button" className="text-sm underline" onClick={() => { setUseRecovery(!useRecovery); setFieldErrors({}); setError(null); }}>
                 {useRecovery ? 'Use the authenticator app instead' : 'Lost your device? Use a recovery code'}</button>
             </div>
           ) : (
             <>
-              <div><label className="label" htmlFor="email">Business email</label>
-                <input className="input" id="email" name="email" type="email" required autoComplete="email" placeholder="you@company.in" /></div>
-              <div>
-                <div className="flex items-center justify-between"><label className="label" htmlFor="password">Password</label>
-                  <Link href="/forgot-password" className="mb-1.5 text-sm font-semibold" style={{ color: 'var(--brand)' }}>Forgot password?</Link></div>
-                <input className="input" id="password" name="password" type="password" required autoComplete="current-password" /></div>
+              <Field label="Business email" required error={fieldErrors.email}>
+                {(p) => <input className="input" name="email" type="email" autoComplete="email" placeholder="you@company.in" {...p} />}
+              </Field>
+              <Field label="Password" required error={fieldErrors.password}
+                action={<Link href="/forgot-password" className="font-semibold" style={{ color: 'var(--brand)' }}>Forgot password?</Link>}>
+                {(p) => <input className="input" name="password" type="password" maxLength={200} autoComplete="current-password" {...p} />}
+              </Field>
             </>
           )}
           {error && <p className="error text-sm" role="alert">{error}</p>}

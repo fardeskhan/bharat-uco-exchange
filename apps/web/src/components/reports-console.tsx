@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/format';
 import { useLoad } from '@/lib/use-load';
 import { ReportChart } from './report-chart';
 import { Alerts } from './ui';
+import { Badge } from './ds';
 
 // M7 staff reports and audit log (v3.2 §17, §13.12). Each report shows its financial category: facilitated deal value (B) is never
 // COSMY Group revenue (M-10). CSV exports and every audit-log search are themselves audited.
@@ -13,6 +14,31 @@ import { Alerts } from './ui';
 interface ReportMeta { name: string; title: string; category: string; financial: boolean; available: boolean }
 interface Report { name: string; title: string; category: string; columns: string[]; rows: Record<string, string | number | null>[]; notes: string[];
   generated_at: string }
+
+interface Integrity { ok: boolean; d1_failures: unknown[]; d2_failures: unknown[]; d3_failures: unknown[] }
+
+/** §16.9 on-demand integrity status (D1–D3 quantity-determination invariants). Read-only; the nightly job raises the flags. */
+function IntegrityStatus() {
+  const s = useLoad(useCallback(() => api<Integrity>('/admin/reports/integrity/status'), []));
+  const d = s.data;
+  const rows: [string, string, unknown[]][] = d ? [['D1', 'One determination chain per deal, no forks', d.d1_failures],
+    ['D2', 'Each deal points at its current determination', d.d2_failures], ['D3', 'Commission entries match the current determination', d.d3_failures]] : [];
+  return (
+    <section className="card space-y-2" aria-label="Integrity checks">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Integrity checks</h2>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={s.loading} onClick={() => void s.reload()}>Check again</button>
+      </div>
+      <Alerts error={s.error} />
+      {!d && !s.error && <p className="text-sm muted">Checking…</p>}
+      {d && <ul className="space-y-1 text-sm">{rows.map(([code, label, fails]) => (
+        <li key={code} className="flex flex-wrap items-center gap-2">
+          {fails.length === 0 ? <Badge tone="success">Pass</Badge> : <Badge tone="danger">{fails.length} failing</Badge>}
+          <span><strong>{code}</strong> {label}</span></li>))}</ul>}
+      <p className="text-xs muted">The nightly job raises a high-severity fraud flag for each failure; nothing is corrected automatically.</p>
+    </section>
+  );
+}
 
 export function ReportsConsole() {
   const list = useLoad(useCallback(() => api<ReportMeta[]>('/admin/reports'), []));
@@ -33,11 +59,12 @@ export function ReportsConsole() {
   return (
     <div className="space-y-6">
       <Alerts error={msg.error ?? list.error ?? report.error} notice={msg.notice} />
+      <IntegrityStatus />
       <section className="card space-y-3">
         <h2 className="font-semibold">Reports</h2>
         <div className="grid gap-2 sm:grid-cols-2">
           {(list.data ?? []).map((x) => (
-            <button key={x.name} type="button" className={`btn ${name === x.name ? '' : 'btn-secondary'} btn-sm justify-start text-left`} disabled={!x.available}
+            <button key={x.name} type="button" className={`btn ${name === x.name ? '' : 'btn-secondary'} btn-sm btn-wrap`} disabled={!x.available}
               title={x.available ? x.category : 'Financial reports are for Finance and Super Admins'} onClick={() => setName(x.name)}>
               {x.title}</button>))}
         </div>

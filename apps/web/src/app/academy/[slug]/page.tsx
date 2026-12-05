@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { api, json } from '@/lib/api';
+import { api, ApiError, json } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { formatRupees } from '@/lib/format';
 import { useLoad } from '@/lib/use-load';
@@ -34,17 +34,19 @@ export default function CoursePage() {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ error?: string; notice?: string }>({});
+  // Paid checkout fails closed (§8.4): when the gateway is not activated or cannot be reached, nothing is charged and access does not start.
+  const [payUnavailable, setPayUnavailable] = useState<string | null>(null);
   const course = c.data;
 
   async function enrol() {
     if (!course?.terms || !course.refund_policy) return;
-    setBusy(true); setMsg({});
+    setBusy(true); setMsg({}); setPayUnavailable(null);
     try {
       const r = await api<Checkout>(`/academy/courses/${course.id}/checkout`, { method: 'POST', idempotencyKey: true,
         ...json({ course_terms_version_id: course.terms.id, refund_policy_version_id: course.refund_policy.id }) });
       if (!r.payment) { router.push(`/academy/learn/${r.enrollment_id}`); return; }
       if (r.payment.gateway !== 'razorpay') {
-        setMsg({ notice: 'Payment is in local simulator mode on this environment: it cannot be completed in the browser.' });
+        setPayUnavailable('This environment uses a payment simulator, so online payment cannot be completed in the browser.');
         return;
       }
       await loadScript('https://checkout.razorpay.com/v1/checkout.js');
@@ -58,7 +60,10 @@ export default function CoursePage() {
             else setMsg({ notice: 'Payment received; it is being checked. Your access starts once it is confirmed.' });
           } catch (e) { setMsg({ error: errorMessage(e) }); }
         } }).open();
-    } catch (e) { setMsg({ error: errorMessage(e) }); } finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof ApiError && ['PAYMENTS_UNAVAILABLE', 'GATEWAY_UNAVAILABLE'].includes(e.code)) setPayUnavailable(e.message);
+      else setMsg({ error: errorMessage(e) });
+    } finally { setBusy(false); }
   }
 
   if (!course) return <div className="space-y-4"><Alerts error={c.error} />{c.loading && <p className="muted">Loading…</p>}</div>;
@@ -84,6 +89,12 @@ export default function CoursePage() {
           {!approved && <p className="text-sm error">Enrolment opens once these are approved by counsel.</p>}
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             I have read and accept the course terms and the refund policy.</label>
+          {payUnavailable && (
+            <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+              <p className="font-semibold">Online payment is not available</p>
+              <p className="mt-1">{payUnavailable}</p>
+              <p className="mt-1">Nothing has been charged and your access has not started. Try again later.</p>
+            </div>)}
           <button type="button" className="btn" disabled={!accepted || busy || !approved} onClick={enrol}>{BigInt(course.price_paise) === 0n ? 'Enrol' : 'Enrol and pay'}</button>
         </>)}
       </section>

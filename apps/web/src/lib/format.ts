@@ -54,6 +54,28 @@ export function humanize(code: string | null | undefined): string {
   return (code ?? '').replace(/_/g, ' ');
 }
 
+/** A status code as a badge label: "pending_invite" → "Pending invite". */
+export function sentenceCase(code: string | null | undefined): string {
+  const h = humanize(code);
+  return h.charAt(0).toUpperCase() + h.slice(1);
+}
+
+/**
+ * DealPass quality and delivery terms as one readable line:
+ * { ffa_max_pct: '5.0', moisture_max_pct: '1.0' } + { incoterm: 'ex_works' } → "FFA ≤ 5.0% · Moisture ≤ 1.0% · Ex works".
+ * Unknown keys fall back to "Key name: value", so a new term is still shown, never dropped.
+ */
+export function dealTerms(t: { quality?: Record<string, unknown>; delivery?: Record<string, unknown> }): string {
+  const one = ([k, v]: [string, unknown]): string => {
+    const s = String(v ?? '');
+    const pct = /^(.*)_max_pct$/.exec(k);
+    if (pct) return `${pct[1] === 'ffa' ? 'FFA' : sentenceCase(pct[1])} ≤ ${s}%`;
+    if (k === 'incoterm') return sentenceCase(s);
+    return `${sentenceCase(k)}: ${s}`;
+  };
+  return [...Object.entries(t.quality ?? {}), ...Object.entries(t.delivery ?? {})].map(one).join(' · ');
+}
+
 /** "org_finance_staff" → "finance staff". */
 export function roleLabel(role: string | null | undefined): string {
   return humanize((role ?? '').replace(/^org_/, ''));

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { HeaderNav } from '@/components/header-nav';
 import { BrandLogo, Icon, IconName } from '@/components/icons';
+import { LandingNav } from '@/components/landing-nav';
 
 // Public landing page (reference screen 01). Claims are limited to what the platform does: verified participants,
 // negotiated DealPasses, quality and compliance records, order tracking by status, and offline settlement records
@@ -14,7 +15,8 @@ const TRUST: { icon: IconName; title: string; text: string }[] = [
   { icon: 'file', title: 'Settlement Records', text: 'Parties settle directly; both sides confirm the record.' },
 ];
 
-const NAV = [['Home', '#top'], ['How it Works', '#how-it-works'], ['For Aggregators', '#aggregators'], ['For Buyers', '#buyers'], ['Generators', '#generators']];
+const NAV: [string, string][] = [['Home', '#top'], ['How it Works', '#how-it-works'], ['For Aggregators', '#aggregators'], ['For Buyers', '#buyers'],
+  ['Generators', '#generators'], ['Academy', '#academy']];
 
 function Hero() {
   return (
@@ -49,16 +51,13 @@ function Hero() {
 export default function Home() {
   return (
     <div id="top" style={{ background: 'var(--bg)' }}>
-      <div className="mx-auto max-w-[1280px] px-4 pt-4 md:px-6">
+      <main className="mx-auto max-w-[1280px] px-4 pt-4 md:px-6">
         <section className="relative overflow-hidden rounded-2xl text-white" style={{ minHeight: 480 }}>
           <Hero />
           <div className="relative z-10 flex flex-col">
-            <header className="flex items-center justify-between gap-4 px-5 py-4 md:px-8">
+            <header className="flex items-center justify-between gap-2 px-4 py-4 sm:gap-4 md:px-8">
               <Link href="/" aria-label="Bharat UCO Exchange home"><BrandLogo dark /></Link>
-              <nav className="hidden items-center gap-6 text-sm font-medium lg:flex" aria-label="Site">
-                {NAV.map(([t, h]) => <a key={t} href={h} className="opacity-90 hover:opacity-100">{t}</a>)}
-              </nav>
-              <HeaderNav dark />
+              <LandingNav items={NAV} actions={<HeaderNav dark />} />
             </header>
             <div className="max-w-[620px] px-5 pb-14 pt-10 md:px-10 md:pt-16">
               <h1 className="text-[34px] font-extrabold leading-tight md:text-[46px]" style={{ color: '#fff' }}>India&apos;s Digital Marketplace for Used Cooking Oil (UCO)</h1>
@@ -106,7 +105,18 @@ export default function Home() {
                 <Link href={href} className="btn btn-secondary mt-4 self-start">{cta} <Icon name="arrowRight" size={16} /></Link>
               </div>))}
         </section>
-      </div>
+
+        <section id="academy" className="card mb-16 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-start gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}><Icon name="layers" size={22} /></span>
+            <div>
+              <h2 className="text-lg font-bold">Bharat UCO Academy</h2>
+              <p className="mt-1 text-sm muted">Training for used-cooking-oil aggregators, operated by COSMY Group: lessons, quizzes and a verifiable certificate on completion. Sign in to browse the courses.</p>
+            </div>
+          </div>
+          <Link href="/academy" className="btn btn-secondary self-start md:self-center">Browse courses <Icon name="arrowRight" size={16} /></Link>
+        </section>
+      </main>
       <footer className="border-t bg-white py-6 text-center text-xs muted" style={{ borderColor: 'var(--border)' }}>
         Pilot environment. Synthetic data only until COSMY Group signs gate G1. Payments for oil happen directly between buyer and seller; COSMY Group does not process or hold these funds.
       </footer>

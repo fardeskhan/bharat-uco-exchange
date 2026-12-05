@@ -2,8 +2,7 @@
 import { FormEvent, Suspense, useCallback, useState } from 'react';
 import Link from 'next/link';
 import { api, json } from '@/lib/api';
-import { formatDate, roleLabel } from '@/lib/format';
-import { APPLICATION_STATUS, label, VERIFICATION_STATUS } from '@/lib/labels';
+import { formatDate, roleLabel, sentenceCase } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { DOCUMENT_ACCEPT, filesIn, requireFiles, uploadFile } from '@/lib/upload';
 import { useAction } from '@/lib/use-action';
@@ -12,6 +11,8 @@ import { useOrgSelection } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
 import { EmptyState } from '@/components/kit';
 import { Alerts, OrgGate, OrgPicker, SectionError } from '@/components/ui';
+import { Badge, StatusBadge, useConfirm, useToast } from '@/components/ds';
+import { ArchiveSiteDialog, EditSiteDialog, Site } from '@/components/site-dialogs';
 
 // Organization workspace (v3.2 §4.1, §11.2, §11.3, §13.3, §13.5) in the COSMY design: overview, verification documents,
 // agreement and submission, sites (generators), team members and invitations, and the aggregator application. Management
@@ -24,15 +25,11 @@ interface ChecklistItem { code: string; label: string; doc_type: string | null; 
 interface Checklist { version: number; counsel_confirmed: boolean; items: ChecklistItem[];
   agreement: { current_version: string; accepted_version: string | null; accepted_current: boolean } }
 interface Doc { id: string; doc_type: string; status: string; review_note: string | null; created_at: string }
-interface Site { id: string; name: string; address: string; pincode: string; lat: string | null; lng: string | null; contact_name: string | null; contact_mobile: string | null }
 interface Member { id: string; user_id: string | null; role: string; status: string; name: string | null; email: string; joined_at: string | null; invite_expires_at: string | null }
 interface App { id: string; status: string; service_pincodes: string[]; storage_summary: string; review_note: string | null; reason_code: string | null;
   submitted_at: string | null; reapply_after: string | null }
 
 type Tab = 'overview' | 'verification' | 'sites' | 'team' | 'application';
-const V_BADGE: Record<string, string> = { verified: 'badge-green', pending_review: 'badge-amber', info_requested: 'badge-amber', draft: 'badge-blue',
-  rejected: 'badge-red', expired: 'badge-red', revoked: 'badge-red' };
-const DOC_BADGE: Record<string, string> = { uploaded: 'badge-blue', accepted: 'badge-green', rejected: 'badge-red', expired: 'badge-red', superseded: '' };
 
 function OrgWorkspace() {
   const { session, orgs, org: membership, select, loading } = useOrgSelection('org');
@@ -41,6 +38,10 @@ function OrgWorkspace() {
   const isGenerator = membership?.org_type === 'generator';
   const isAggregator = membership?.org_type === 'aggregator';
   const [tab, setTab] = useState<Tab>('overview');
+  const [editing, setEditing] = useState<Site | null>(null);
+  const [archiving, setArchiving] = useState<Site | null>(null);
+  const toast = useToast();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const o = { orgId };
 
   const orgL = useCallback(() => api<Org>(`/orgs/${orgId}`, { orgId }), [orgId]);
@@ -89,12 +90,13 @@ function OrgWorkspace() {
     void run('invite', () => call(`/orgs/${orgId}/members`, 'POST', { email: String(f.get('email')).trim(), role: String(f.get('role')) }),
       'Invitation sent. The person signs in with that email and opens the link in the email.').then((ok) => { if (ok) form.reset(); });
   }
-  function application(e: FormEvent<HTMLFormElement>, existing?: App) {
+  async function application(e: FormEvent<HTMLFormElement>, existing?: App) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const body = { service_pincodes: String(f.get('service_pincodes')).split(/[\s,]+/).filter(Boolean),
       storage_summary: String(f.get('storage_summary')).trim(), declaration_version: 'pilot-declaration-1' };
-    if (!window.confirm('Submit the application to COSMY Group? You confirm the aggregator declaration.')) return;
+    if (!(await confirm({ title: 'Submit the application to COSMY Group?', confirmLabel: 'Submit application',
+      description: 'By submitting you confirm the aggregator declaration.' }))) return;
     void run('application', async (k) => {
       const a = existing ?? await call('/aggregator-applications', 'POST', body, k) as App;
       if (existing) await call(`/aggregator-applications/${a.id}`, 'PATCH', body);
@@ -112,10 +114,11 @@ function OrgWorkspace() {
 
   return (
     <div>
+      {confirmDialog}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-bold">{d?.legal_name ?? membership?.legal_name ?? 'Organization'}
-            {d && <span className={`badge ${V_BADGE[d.verification_status] ?? ''} ml-3 align-middle`}>{label(VERIFICATION_STATUS, d.verification_status)}</span>}</h1>
+            {d && <StatusBadge domain="verification" status={d.verification_status} className="ml-3 align-middle" />}</h1>
           {membership && <p className="mt-1 text-[15px] capitalize muted">{membership.org_type} · your role: {roleLabel(membership.role)}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -144,10 +147,10 @@ function OrgWorkspace() {
               </section>
               <section className="card space-y-3">
                 <h2 className="panel-title">Status</h2>
-                <p className="flex items-center justify-between text-sm"><span className="muted">Verification</span><span className={`badge ${V_BADGE[d.verification_status] ?? ''}`}>{label(VERIFICATION_STATUS, d.verification_status)}</span></p>
-                <p className="flex items-center justify-between text-sm"><span className="muted">Account</span><span className={`badge ${d.status === 'active' ? 'badge-green' : 'badge-red'}`}>{d.status}</span></p>
+                <p className="flex items-center justify-between text-sm"><span className="muted">Verification</span><StatusBadge domain="verification" status={d.verification_status} /></p>
+                <p className="flex items-center justify-between text-sm"><span className="muted">Account</span><Badge tone={d.status === 'active' ? 'success' : 'danger'}>{sentenceCase(d.status)}</Badge></p>
                 {checklist.data && <p className="flex items-center justify-between text-sm"><span className="muted">Participant agreement</span>
-                  <span className={`badge ${checklist.data.agreement.accepted_current ? 'badge-green' : 'badge-amber'}`}>{checklist.data.agreement.accepted_current ? `accepted ${checklist.data.agreement.current_version}` : 'not accepted'}</span></p>}
+                  <Badge tone={checklist.data.agreement.accepted_current ? 'success' : 'warning'}>{checklist.data.agreement.accepted_current ? `Accepted ${checklist.data.agreement.current_version}` : 'Not accepted'}</Badge></p>}
                 {manage && <div className="flex flex-wrap gap-2 pt-2">
                   <button className="btn btn-secondary btn-sm" onClick={() => setTab('verification')}>Documents</button>
                   <button className="btn btn-secondary btn-sm" onClick={() => setTab('team')}>Team members</button>
@@ -158,7 +161,7 @@ function OrgWorkspace() {
           {tab === 'verification' && (
             <section className="card space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="panel-title">KYC & Verification</h2>
-                {d && <span className={`badge ${V_BADGE[d.verification_status] ?? ''}`}>{label(VERIFICATION_STATUS, d.verification_status)}</span>}</div>
+                {d && <StatusBadge domain="verification" status={d.verification_status} />}</div>
               <SectionError what="the verification checklist" error={checklist.error} />
               {checklist.data && !checklist.data.counsel_confirmed && <p className="text-xs muted">Checklist v{checklist.data.version} is provisional (pending legal review). Pilot use only.</p>}
               {!manage ? <p className="text-sm muted">Only the owner manages verification.</p> : checklist.data && (<>
@@ -170,7 +173,7 @@ function OrgWorkspace() {
                       <li key={i.code} className="flex flex-wrap items-center gap-4 rounded-xl border p-4" style={{ borderColor: doc && doc.status !== 'rejected' ? '#bfe3cb' : 'var(--border)' }}>
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg" style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}><Icon name="file" size={22} /></span>
                         <div className="min-w-[180px] flex-1"><p className="font-semibold">{i.label}</p>
-                          {doc ? <span className={`badge ${DOC_BADGE[doc.status] ?? ''}`}>{doc.status}</span> : <span className="text-sm muted">not uploaded</span>}
+                          {doc ? <StatusBadge domain="document" status={doc.status} /> : <span className="text-sm muted">not uploaded</span>}
                           {doc?.review_note && <p className="mt-1 text-sm">COSMY Group: {doc.review_note}</p>}</div>
                         {canEdit && (
                           <form onSubmit={(e) => uploadDoc(e, i.doc_type!)} className="flex flex-wrap items-center gap-2">
@@ -184,12 +187,14 @@ function OrgWorkspace() {
                 <div className="flex flex-wrap items-center gap-3">
                   {checklist.data.agreement.accepted_current
                     ? <span className="text-sm">Participant agreement {checklist.data.agreement.current_version} accepted.</span>
-                    : <button className="btn btn-secondary" disabled={busy} onClick={() => {
+                    : <button className="btn btn-secondary" disabled={busy} onClick={async () => {
                         const v = checklist.data!.agreement.current_version;
-                        if (window.confirm(`Accept participant agreement ${v} on behalf of this organization?`)) void run('agreement', () => call(`/orgs/${orgId}/agreement`, 'POST', { version: v }), 'Agreement accepted.');
+                        if (await confirm({ title: `Accept participant agreement ${v}?`, description: 'You accept it on behalf of this organization.', confirmLabel: 'Accept agreement' })) {
+                          void run('agreement', () => call(`/orgs/${orgId}/agreement`, 'POST', { version: v }), 'Agreement accepted.');
+                        }
                       }}>Accept participant agreement ({checklist.data.agreement.current_version})</button>}
-                  {canEdit && <button className="btn" disabled={busy} onClick={() => {
-                    if (window.confirm('Submit this organization for COSMY Group verification? Legal details lock until COSMY Group responds.')) void run('submit', () => call(`/orgs/${orgId}/submit-verification`, 'POST'), 'Submitted for COSMY Group review.');
+                  {canEdit && <button className="btn" disabled={busy} onClick={async () => {
+                    if (await confirm({ title: 'Submit for COSMY Group verification?', description: 'Legal details lock until COSMY Group responds.', confirmLabel: 'Submit for verification' })) void run('submit', () => call(`/orgs/${orgId}/submit-verification`, 'POST'), 'Submitted for COSMY Group review.');
                   }}>Submit for verification</button>}
                 </div>
               </>)}
@@ -201,10 +206,24 @@ function OrgWorkspace() {
               <SectionError what="sites" error={sites.error} />
               {sites.data?.length === 0 ? <EmptyState icon="mapPin" title="No sites yet">Add the kitchen or outlet where oil is collected.</EmptyState> : (
                 <div className="overflow-x-auto"><table className="table">
-                  <thead><tr><th>Site</th><th>Address</th><th>Pincode</th><th>Location</th><th>Contact</th></tr></thead>
+                  <thead><tr><th>Site</th><th>Address</th><th>Pincode</th><th>Location</th><th>Contact</th>{manage && <th className="relative"><span className="sr-only">Actions</span></th>}</tr></thead>
                   <tbody>{(sites.data ?? []).map((s) => <tr key={s.id}><td className="font-semibold">{s.name}</td><td>{s.address}</td><td>{s.pincode}</td>
-                    <td>{s.lat ? `${s.lat}, ${s.lng}` : '—'}</td><td>{s.contact_name ?? '—'}{s.contact_mobile ? ` · ${s.contact_mobile}` : ''}</td></tr>)}</tbody>
+                    <td>{s.lat ? `${s.lat}, ${s.lng}` : '—'}</td><td>{s.contact_name ?? '—'}{s.contact_mobile ? ` · ${s.contact_mobile}` : ''}</td>
+                    {manage && <td className="whitespace-nowrap text-right">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</button>{' '}
+                      <button type="button" className="btn btn-danger btn-sm" onClick={() => setArchiving(s)} aria-label={`Archive ${s.name}`}>Archive</button>
+                    </td>}</tr>)}</tbody>
                 </table></div>)}
+              <EditSiteDialog site={editing} onClose={() => setEditing(null)} onSave={async (s, body) => {
+                await call(`/orgs/${orgId}/sites/${s.id}`, 'PATCH', body);
+                toast.success(`${body.name ?? s.name} updated.`);
+                await sites.reload();
+              }} />
+              <ArchiveSiteDialog site={archiving} onClose={() => setArchiving(null)} onArchive={async (s) => {
+                await call(`/orgs/${orgId}/sites/${s.id}`, 'DELETE');
+                toast.success(`${s.name} archived.`);
+                await sites.reload();
+              }} />
               {manage && (
                 <form onSubmit={addSite} className="grid gap-3 border-t p-5 sm:grid-cols-3" style={{ borderColor: 'var(--border)' }}>
                   <p className="font-semibold sm:col-span-3">Add a site</p>
@@ -228,10 +247,10 @@ function OrgWorkspace() {
                 <tbody>{(members.data ?? []).filter((m) => m.status !== 'removed').map((m) => (
                   <tr key={m.id}>
                     <td className="font-semibold">{m.name ?? '—'}</td><td>{m.email}</td><td className="capitalize">{roleLabel(m.role)}</td>
-                    <td><span className={`badge ${m.status === 'active' ? 'badge-green' : 'badge-amber'}`}>{m.status}</span></td>
+                    <td><Badge tone={m.status === 'active' ? 'success' : 'warning'}>{sentenceCase(m.status)}</Badge></td>
                     <td>{m.joined_at ? formatDate(m.joined_at) : m.invite_expires_at ? `invite expires ${formatDate(m.invite_expires_at)}` : '—'}</td>
-                    <td>{m.role !== 'org_owner' && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => {
-                      if (window.confirm(`Remove ${m.name ?? m.email} from this organization? Their sessions are signed out immediately.`)) {
+                    <td>{m.role !== 'org_owner' && <button className="btn btn-danger btn-sm" disabled={busy} onClick={async () => {
+                      if (await confirm({ title: `Remove ${m.name ?? m.email}?`, description: 'They lose access to this organization and their sessions are signed out immediately.', confirmLabel: 'Remove member', tone: 'danger' })) {
                         void run(`remove-${m.id}`, () => call(`/orgs/${orgId}/members/${m.id}`, 'DELETE'), 'Member removed.');
                       }
                     }}>Remove</button>}</td>
@@ -252,7 +271,7 @@ function OrgWorkspace() {
               <SectionError what="applications" error={apps.error} />
               {(apps.data ?? []).map((a) => (
                 <div key={a.id} className="space-y-2 rounded-xl border p-4 text-sm" style={{ borderColor: 'var(--border)' }}>
-                  <p className="flex flex-wrap items-center gap-2"><span className="badge badge-blue">{label(APPLICATION_STATUS, a.status)}</span> Pincodes {a.service_pincodes.join(', ')}</p>
+                  <p className="flex flex-wrap items-center gap-2"><StatusBadge domain="application" status={a.status} /> Pincodes {a.service_pincodes.join(', ')}</p>
                   {a.review_note && <p>COSMY Group: {a.review_note}</p>}
                   {a.reapply_after && <p>You may re-apply after {formatDate(a.reapply_after)}.</p>}
                   {a.status === 'info_requested' && (
@@ -262,8 +281,8 @@ function OrgWorkspace() {
                       <button className="btn" disabled={busy}>Send</button>
                     </form>)}
                   {['draft', 'submitted', 'info_requested'].includes(a.status) &&
-                    <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => {
-                      if (window.confirm('Withdraw this application?')) void run(`withdraw-${a.id}`, () => call(`/aggregator-applications/${a.id}/withdraw`, 'POST'), 'Application withdrawn.');
+                    <button className="btn btn-danger btn-sm" disabled={busy} onClick={async () => {
+                      if (await confirm({ title: 'Withdraw this application?', confirmLabel: 'Withdraw', tone: 'danger' })) void run(`withdraw-${a.id}`, () => call(`/aggregator-applications/${a.id}/withdraw`, 'POST'), 'Application withdrawn.');
                     }}>Withdraw</button>}
                 </div>))}
               {apps.data && (!openApp || openApp.status === 'draft') && (

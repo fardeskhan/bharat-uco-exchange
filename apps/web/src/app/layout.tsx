@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { ToastProvider } from '@/components/ds/toast';
 import { ShellSwitch } from '@/components/shell';
 import { SessionProvider } from '@/lib/session';
 import './globals.css';
@@ -20,7 +21,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <SessionProvider>
-          <ShellSwitch>{children}</ShellSwitch>
+          <ToastProvider>
+            <ShellSwitch>{children}</ShellSwitch>
+          </ToastProvider>
         </SessionProvider>
       </body>
     </html>

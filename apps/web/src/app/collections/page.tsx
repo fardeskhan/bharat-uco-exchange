@@ -13,6 +13,7 @@ import { orgHref, useOrgSelection } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
 import { EmptyState, KpiCard, Step, Timeline } from '@/components/kit';
 import { Alerts, OrgGate, OrgPicker, SectionError } from '@/components/ui';
+import { Badge, StatusBadge, useConfirm } from '@/components/ds';
 
 // M2 collections (v3.2 §4.1, §10, §13.6) in the COSMY design. One page, three views chosen by the active org and role:
 // generator (request, confirm, report a problem, disposal register), aggregator (accept/decline, schedule, review,
@@ -39,8 +40,6 @@ const FILTERS: Record<Filter, { label: string; match: (s: string) => boolean }> 
   confirm: { label: 'Awaiting confirmation', match: (s) => s === 'collected' },
   done: { label: 'Completed', match: (s) => ['confirmed', 'disputed', 'cancelled', 'voided'].includes(s) },
 };
-const BADGE: Record<string, string> = { requested: 'badge-blue', accepted: 'badge-blue', scheduled: 'badge-amber', in_progress: 'badge-amber', collected: 'badge-amber',
-  confirmed: 'badge-green', disputed: 'badge-red', cancelled: 'badge-red', voided: 'badge-red', no_show: 'badge-red' };
 
 function gps(): Promise<{ lat?: string; lng?: string; gps_accuracy_m?: number }> {
   return new Promise((resolve) => {
@@ -91,6 +90,7 @@ function Collections() {
 
   const reloadAll = useCallback(async () => { await Promise.all([rows.reload(), open.reload()]); }, [rows, open]);
   const { busy, error, notice, run, setError } = useAction(reloadAll);
+  const { confirm, askReason, dialog: confirmDialog } = useConfirm();
   const post = (path: string, body: unknown = {}, idempotencyKey?: string) => api(path, { method: 'POST', orgId, ...json(body), idempotencyKey });
   const resetOn = (form: HTMLFormElement) => (ok: boolean) => { if (ok) form.reset(); };
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
@@ -112,14 +112,15 @@ function Collections() {
       slot_start: new Date(`${date}T${f.get('from')}:00+05:30`).toISOString(), slot_end: new Date(`${date}T${f.get('to')}:00+05:30`).toISOString() };
     void run('schedule', () => post(`/collections/${c.id}/${reassign ? 'reassign' : 'schedule'}`, body), reassign ? 'Agent reassigned.' : 'Pickup scheduled.');
   }
-  function submitRecord(e: FormEvent<HTMLFormElement>, c: Col) {
+  async function submitRecord(e: FormEvent<HTMLFormElement>, c: Col) {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
     try { // everything is checked before the photo is uploaded
       const qty = parseKg(text(f, 'qty'), 'weighed quantity');
       const [photo] = requireFiles(filesIn(form, 'photo'), { accept: PHOTO_ACCEPT, what: 'scale photo' });
-      if (!window.confirm(`Submit ${qty} ${text(f, 'unit') === 'l' ? 'litres' : 'kg'}? The generator will be asked to confirm it.`)) return;
+      if (!(await confirm({ title: `Submit ${qty} ${text(f, 'unit') === 'l' ? 'litres' : 'kg'}?`, confirmLabel: 'Submit record',
+        description: 'The generator will be asked to confirm it.' }))) return;
       void run('record', async (k) => {
         const fileId = await uploadFile(orgId!, 'evidence', photo);
         const where = await gps();
@@ -132,7 +133,7 @@ function Collections() {
     } catch (err) { fail(err); }
   }
   /** §10.4 ordinary correction (UAT-16): only while the record awaits the generator. */
-  function correctRecord(e: FormEvent<HTMLFormElement>, c: Col, rid: string) {
+  async function correctRecord(e: FormEvent<HTMLFormElement>, c: Col, rid: string) {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
@@ -141,7 +142,8 @@ function Collections() {
       const reason = text(f, 'reason');
       if (reason.length < 5) throw new ClientError('Give the reason for the correction (at least 5 characters).');
       const [photo] = requireFiles(filesIn(form, 'photo'), { accept: PHOTO_ACCEPT, what: 'scale photo for the corrected record' });
-      if (!window.confirm(`Replace the record with ${qty}? The original stays on file as superseded.`)) return;
+      if (!(await confirm({ title: `Replace the record with ${qty}?`, confirmLabel: 'Replace record',
+        description: 'The original stays on file as superseded, and the generator must confirm the new figure.' }))) return;
       void run('correct', async (k) => {
         const fileId = await uploadFile(orgId!, 'evidence', photo);
         await post(`/collections/${c.id}/records/${rid}/supersede`, { qty, unit: text(f, 'unit'), measurement_method: text(f, 'measurement_method'), reason,
@@ -156,19 +158,16 @@ function Collections() {
     void run('payout', (k) => post(`/collections/${c.id}/records/${rid}/settlements`, { amount_paise: parseRupees(text(f, 'amount')), method: text(f, 'method'),
       reference_no: text(f, 'reference_no') || undefined, settled_on: text(f, 'settled_on') }, k), 'Payout reported.').then(resetOn(form));
   }
-  /** Asks for a reason; null when cancelled. Too-short reasons are reported, not silently dropped. */
-  function askReason(question: string): string | null {
-    const v = window.prompt(question);
-    if (v === null) return null;
-    if (v.trim().length < 5) { setError('The reason must be at least 5 characters.'); return null; }
-    return v.trim();
-  }
-  function dispute(c: Col, rid: string) {
-    const description = askReason('What is wrong with this collection? (at least 5 characters)');
+  async function dispute(c: Col, rid: string) {
+    const description = await askReason({ title: 'Report a problem with this collection', label: 'What is wrong?', confirmLabel: 'Report problem', tone: 'danger',
+      description: 'COSMY Group reviews the report. The record stays as it is until then.' });
     if (description) void run('dispute', () => post(`/collections/${c.id}/records/${rid}/dispute`, { description }), 'Problem reported. COSMY Group will review it.');
   }
-  function withReason(slot: string, path: string, done: string, key: 'reason' | 'note' = 'reason') {
-    const v = askReason('Reason (at least 5 characters)');
+  const REASON_TITLES: Record<string, [string, string]> = { decline: ['Decline this pickup request?', 'Decline request'],
+    cancel: ['Cancel this pickup?', 'Cancel pickup'], 'no-show': ['Mark this pickup as a no-show?', 'Mark no-show'] };
+  async function withReason(slot: string, path: string, done: string, key: 'reason' | 'note' = 'reason') {
+    const [title, confirmLabel] = REASON_TITLES[slot] ?? ['Give a reason', 'Continue'];
+    const v = await askReason({ title, confirmLabel, tone: 'danger', label: key === 'note' ? 'Note' : 'Reason' });
     if (v) void run(slot, () => post(path, { [key]: v }), done);
   }
   async function downloadRegister() {
@@ -188,6 +187,7 @@ function Collections() {
 
   return (
     <div>
+      {confirmDialog}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div><h1 className="text-[26px] font-bold">{view === 'agent' ? 'My Pickups' : 'Collections'}</h1>
           <p className="mt-1 text-[15px] muted">{view === 'agent' ? 'Pickups assigned to you' : view === 'generator' ? 'Used cooking oil pickups from your sites' : 'Pickup requests, scheduling and collection records'}</p></div>
@@ -248,8 +248,8 @@ function Collections() {
                       <td className="font-semibold">{r.site?.name ?? 'Site'}</td>
                       <td>{r.preferred_date.slice(0, 10)}{r.window ? ` · ${r.window}` : ''}</td>
                       <td>{r.est_qty_kg ? `${r.est_qty_kg} kg` : '—'}</td>
-                      <td className="space-x-1"><span className={`badge ${BADGE[r.status] ?? ''}`}>{label(COLLECTION_STATUS, r.status)}</span>
-                        {r.confirmation_overdue && <span className="badge badge-red">Confirmation overdue</span>}</td>
+                      <td className="space-x-1"><StatusBadge domain="collection" status={r.status} />
+                        {r.confirmation_overdue && <Badge tone="danger">Confirmation overdue</Badge>}</td>
                       <td><button className="btn btn-secondary btn-sm" onClick={() => setOpenId(r.id === openId ? null : r.id)}>{r.id === openId ? 'Hide' : 'Open'}</button></td>
                     </tr>))}
                 </tbody>
@@ -262,7 +262,7 @@ function Collections() {
               {!c ? <p className="muted">{open.loading ? 'Loading…' : ''}</p> : (<>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-xl font-bold">{c.site?.name} <span className={`badge ${BADGE[c.status] ?? ''} ml-2 align-middle`}>{label(COLLECTION_STATUS, c.status)}</span></h2>
+                    <h2 className="text-xl font-bold">{c.site?.name} <StatusBadge domain="collection" status={c.status} className="ml-2 align-middle" /></h2>
                     <p className="muted">{c.site?.address}, {c.site?.pincode}{c.site?.contact_name ? ` · ${c.site.contact_name}` : ''}{c.site?.contact_mobile ? ` ${c.site.contact_mobile}` : ''}</p>
                     {c.assignment && <p className="text-sm muted">Scheduled {formatDateTime(c.assignment.scheduled_start)} – {new Date(c.assignment.scheduled_end).toLocaleTimeString('en-IN')}</p>}
                     {c.claim_window_ends_at && c.status === 'confirmed' && <p className="text-sm muted">Problems can be reported until {formatDateTime(c.claim_window_ends_at)}.</p>}
@@ -282,8 +282,9 @@ function Collections() {
                         <td>{label(COLLECTION_STATUS, r.status)}{r.status === 'pending_confirmation' && !r.aggregator_reviewed ? <span className="muted"> · awaiting aggregator review</span> : ''}</td>
                         <td className="space-x-2 whitespace-nowrap">
                           {view === 'generator' && mayConfirm && r.status === 'pending_confirmation' && r.aggregator_reviewed && (
-                            <button className="btn btn-sm" disabled={busy} onClick={() => {
-                              if (window.confirm(`Confirm that ${r.qty_kg} kg was collected? This cannot be undone; problems can be reported during the claim window.`)) {
+                            <button className="btn btn-sm" disabled={busy} onClick={async () => {
+                              if (await confirm({ title: `Confirm ${r.qty_kg} kg collected?`, confirmLabel: 'Confirm collection',
+                                description: 'This cannot be undone. Problems can still be reported during the claim window.' })) {
                                 void run('confirm', () => post(`/collections/${c.id}/records/${r.id}/confirm`), 'Collection confirmed.');
                               }
                             }}>Confirm</button>)}

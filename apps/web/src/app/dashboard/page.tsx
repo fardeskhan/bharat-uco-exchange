@@ -5,12 +5,12 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { ACTIVE_ORDER, dealSteps, DealLite, greeting, isToday, pendingActions, timeLeft, tonnes } from '@/lib/dashboard';
 import { formatDate, formatRupees, roleLabel } from '@/lib/format';
-import { COLLECTION_STATUS, DEAL_STATUS, label } from '@/lib/labels';
 import { FEATURES, Membership } from '@/lib/orgs';
 import { can } from '@/lib/permissions';
 import { useLoad } from '@/lib/use-load';
 import { orgHref, useActiveOrg } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
+import { Badge, StatusBadge } from '@/components/ds';
 import { EmptyState, IconTile, KpiCard, LineChart, Segmented, Timeline } from '@/components/kit';
 
 // Role dashboards (UX-3, UX-4). Aggregators get the dashboard of the dedicated COSMY reference; buyers the
@@ -256,7 +256,7 @@ function ActiveOrder({ deal, orgId }: { deal?: DealLite; orgId: string }) {
             <IconTile icon="box" tone="green" size={44} />
             <div className="min-w-0 flex-1">
               <p className="flex items-center justify-between gap-2 font-semibold">Order {deal.deal_code}
-                <span className="badge badge-green"><span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--brand)' }} />{label(DEAL_STATUS, deal.status)}</span></p>
+                <StatusBadge domain="deal" status={deal.status} /></p>
               <p className="text-sm muted">{v ? `${tonnes([deal.final_qty_kg ?? v.qty_kg])} tonnes • ${formatRupees(v.price_paise_per_kg)}/kg` : '…'} • you are the {deal.my_side}</p>
             </div>
           </div>
@@ -339,7 +339,7 @@ function OrderTable({ rows, error, loading, orgId }: { rows?: DealLite[]; error:
           <tr key={d.id}>
             <td className="font-semibold">{d.deal_code}</td><td className="capitalize">{d.my_side}</td>
             <td>{d.final_qty_kg ? `${tonnes([d.final_qty_kg])} tonnes` : '—'}</td>
-            <td><span className="badge">{label(DEAL_STATUS, d.status)}</span>{d.dispute_hold && <span className="badge badge-red ml-1">On hold</span>}</td>
+            <td><StatusBadge domain="deal" status={d.status} />{d.dispute_hold && <Badge tone="danger" className="ml-1">On hold</Badge>}</td>
             <td>{formatDate(d.created_at)}</td>
             <td><Link className="btn btn-secondary btn-sm" href={orgHref(`/deals/${d.id}`, orgId)}>Open</Link></td>
           </tr>))}
@@ -378,7 +378,7 @@ function CollectionsHome({ org }: { org: Membership }) {
             {list.slice(0, 8).map((c) => (
               <tr key={c.id}><td className="font-semibold">{c.site?.name ?? 'Site'}</td><td>{c.preferred_date.slice(0, 10)}{c.window ? ` ${c.window}` : ''}</td>
                 <td>{c.est_qty_kg ? `${c.est_qty_kg} kg` : '—'}</td>
-                <td><span className="badge">{label(COLLECTION_STATUS, c.status)}</span>{c.confirmation_overdue && <span className="badge badge-red ml-1">Overdue</span>}</td></tr>))}
+                <td><StatusBadge domain="collection" status={c.status} />{c.confirmation_overdue && <Badge tone="danger" className="ml-1">Overdue</Badge>}</td></tr>))}
           </tbody></table></div>
       </section>
     </div>
@@ -415,7 +415,7 @@ function FinanceHome({ org }: { org: Membership }) {
             <TableState loading={rows.loading} error={rows.error} empty={list.length === 0} cols={5} />
             {list.slice(0, 8).map((o) => (
               <tr key={o.id}><td className="font-semibold">{o.deal_code ?? '—'}</td><td className="capitalize">{o.side}</td><td>{formatRupees(o.accrued_paise)}</td>
-                <td>{formatRupees(o.balance_paise)}</td><td><span className="badge">{o.status}</span>{o.dispute_hold && <span className="badge badge-red ml-1">hold</span>}</td></tr>))}
+                <td>{formatRupees(o.balance_paise)}</td><td><StatusBadge domain="commission" status={o.status} />{o.dispute_hold && <Badge tone="danger" className="ml-1">On hold</Badge>}</td></tr>))}
           </tbody></table></div>
       </section>
     </div>

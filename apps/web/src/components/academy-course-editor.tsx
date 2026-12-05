@@ -4,6 +4,8 @@ import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { useLoad } from '@/lib/use-load';
 import { Alerts } from './ui';
+import { Badge, useConfirm } from './ds';
+import { sentenceCase } from '@/lib/format';
 
 // Academy authoring (v3.2 §8.1, §8.4, §17 "Academy: courses"; DEC-RB-AUTH-1, pending formal COSMY Group approval). Everything is
 // enforced on the server: an archived course is frozen; assessment rules freeze once learners have attempted; a question that has been
@@ -45,6 +47,38 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
   const [editing, setEditing] = useState<string | null>(null);
   const d = detail.data;
   const frozen = d?.status === 'archived';
+  const { confirm, askForm, dialog } = useConfirm();
+  const titleField = (label: string, defaultValue?: string) => ({ name: 'title', label, defaultValue, minLength: 1, maxLength: 200 });
+
+  async function archive() {
+    if (!d || !(await confirm({ title: `Archive ${d.title}?`, tone: 'danger', confirmLabel: 'Archive course',
+      description: 'The course leaves the catalogue and is frozen: it cannot be edited or published again.' }))) return;
+    void act(() => send(`${A}/courses/${d.id}/archive`, 'POST'), 'Archived.');
+  }
+  async function addModule() {
+    if (!d) return;
+    const v = await askForm({ title: 'Add a module', confirmLabel: 'Add module', fields: [titleField('Module title')] });
+    if (v) void act(() => send(`${A}/courses/${d.id}/modules`, 'POST', { title: v.title }), 'Module added.');
+  }
+  async function renameModule(m: { id: string; title: string }) {
+    const v = await askForm({ title: 'Rename module', confirmLabel: 'Rename', fields: [titleField('Module title', m.title)] });
+    if (v && v.title !== m.title) void act(() => send(`${A}/modules/${m.id}`, 'PATCH', { title: v.title }), 'Module renamed.');
+  }
+  async function addTextLesson(m: { id: string; title: string }) {
+    const v = await askForm({ title: `Add a text lesson to ${m.title}`, confirmLabel: 'Add lesson', fields: [titleField('Lesson title'),
+      { name: 'body', label: 'Lesson text', kind: 'textarea', hint: 'Plain text; tags are removed.' },
+      { name: 'est', label: 'Estimated minutes', defaultValue: '5', inputMode: 'numeric', pattern: /^[1-9]\d{0,2}$/, patternMessage: 'Enter whole minutes from 1 to 600.',
+        check: (x) => (Number(x) > 600 ? 'Enter whole minutes from 1 to 600.' : null) }] });
+    if (v) void act(() => send(`${A}/modules/${m.id}/lessons`, 'POST', { title: v.title, type: 'text', body: v.body, est_minutes: Number(v.est) }), 'Lesson added.');
+  }
+  async function addFinal() {
+    if (!d) return;
+    const v = await askForm({ title: 'Add the final assessment', confirmLabel: 'Add assessment', fields: [
+      { name: 'n', label: 'Questions per attempt', defaultValue: '10', inputMode: 'numeric', pattern: /^[1-9]\d?$|^100$/, patternMessage: 'Enter a whole number from 1 to 100.' },
+      { name: 'lim', label: 'Time limit (minutes)', defaultValue: '30', inputMode: 'numeric', pattern: /^[1-9]\d{0,2}$/, patternMessage: 'Enter whole minutes from 1 to 300.',
+        check: (x) => (Number(x) > 300 ? 'Enter whole minutes from 1 to 300.' : null) }] });
+    if (v) void act(() => send(`${A}/courses/${d.id}/quizzes`, 'POST', { title: 'Final assessment', is_final: true, questions_per_attempt: Number(v.n), time_limit_min: Number(v.lim) }), 'Final assessment added.');
+  }
 
   async function act(fn: () => Promise<unknown>, done: string) {
     setMsg({});
@@ -135,14 +169,15 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
   return (
     <section className="card space-y-5" aria-label={`Edit ${d.title}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{d.title} <span className="badge">{d.status}</span></h2>
+        <h2 className="text-lg font-semibold">{d.title} <Badge tone={d.status === 'published' ? 'success' : 'neutral'}>{sentenceCase(d.status)}</Badge></h2>
         <div className="space-x-1">
           {d.status === 'draft' && <button className="btn btn-sm" onClick={() => act(() => send(`${A}/courses/${d.id}/publish`, 'POST'), 'Published.')}>Publish</button>}
           {d.status === 'published' && !lockedEnrol && <button className="btn btn-secondary btn-sm" onClick={() => act(() => send(`${A}/courses/${d.id}/unpublish`, 'POST'), 'Back to draft.')}>Unpublish</button>}
-          {d.status === 'published' && <button className="btn btn-secondary btn-sm" onClick={() => { if (window.confirm('Archive this course? It is frozen afterwards and leaves the catalogue.')) void act(() => send(`${A}/courses/${d.id}/archive`, 'POST'), 'Archived.'); }}>Archive</button>}
+          {d.status === 'published' && <button className="btn btn-secondary btn-sm" onClick={() => void archive()}>Archive</button>}
           <button className="btn btn-secondary btn-sm" onClick={onClose}>Close</button>
         </div>
       </div>
+      {dialog}
       <Alerts error={msg.error} notice={msg.notice} />
       <p className="text-sm muted">{d.enrollments} enrolments · {d.attempts} assessment attempts.{frozen ? ' Archived courses are frozen.' : ''}
         {lockedAssessment ? ' Pass mark, attempts and cooldown are fixed now that learners have attempted.' : ''}
@@ -165,7 +200,7 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
 
       <div className="space-y-3">
         <div className="flex items-center justify-between"><h3 className="font-semibold">Outline</h3>
-          {!frozen && <button className="btn btn-secondary btn-sm" onClick={() => { const t = window.prompt('Module title')?.trim(); if (t) void act(() => send(`${A}/courses/${d.id}/modules`, 'POST', { title: t }), 'Module added.'); }}>+ Module</button>}
+          {!frozen && <button className="btn btn-secondary btn-sm" onClick={() => void addModule()}>+ Module</button>}
         </div>
         {d.modules.map((m, mi) => (
           <div key={m.id} className="rounded border p-3 space-y-2">
@@ -174,8 +209,8 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
               {!frozen && <span className="space-x-1 whitespace-nowrap">
                 <button className="btn btn-secondary btn-sm" aria-label={`Move module ${m.title} up`} disabled={mi === 0} onClick={() => act(() => send(`${A}/modules/${m.id}/move`, 'POST', { direction: 'up' }), 'Module moved.')}>↑</button>
                 <button className="btn btn-secondary btn-sm" aria-label={`Move module ${m.title} down`} disabled={mi === d.modules.length - 1} onClick={() => act(() => send(`${A}/modules/${m.id}/move`, 'POST', { direction: 'down' }), 'Module moved.')}>↓</button>
-                <button className="btn btn-secondary btn-sm" onClick={() => { const t = window.prompt('Module title', m.title)?.trim(); if (t && t !== m.title) void act(() => send(`${A}/modules/${m.id}`, 'PATCH', { title: t }), 'Module renamed.'); }}>Rename</button>
-                <button className="btn btn-secondary btn-sm" onClick={() => { const t = window.prompt('Lesson title')?.trim(); const b = t ? window.prompt('Lesson text')?.trim() : ''; if (t && b) void act(() => send(`${A}/modules/${m.id}/lessons`, 'POST', { title: t, type: 'text', body: b, est_minutes: 5 }), 'Lesson added.'); }}>+ Text lesson</button>
+                <button className="btn btn-secondary btn-sm" onClick={() => void renameModule(m)}>Rename</button>
+                <button className="btn btn-secondary btn-sm" onClick={() => void addTextLesson(m)}>+ Text lesson</button>
                 <button className="btn btn-secondary btn-sm" onClick={() => setEditing(editing === `file:${m.id}` ? null : `file:${m.id}`)}>+ PDF lesson</button>
               </span>}
             </div>
@@ -189,7 +224,7 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
             <ol className="space-y-1 text-sm">{m.lessons.map((l, li) => (
               <li key={l.id} className="space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span>{l.position}. {l.title} <span className="muted">· {l.type} · {l.est_minutes} min{l.required ? '' : ' · optional'}</span></span>
+                  <span>{l.position}. {l.title} <span className="muted">· {l.type === 'pdf' ? 'PDF' : sentenceCase(l.type)} · {l.est_minutes} min{l.required ? '' : ' · optional'}</span></span>
                   {!frozen && <span className="space-x-1 whitespace-nowrap">
                     <button className="btn btn-secondary btn-sm" aria-label={`Move lesson ${l.title} up`} disabled={li === 0} onClick={() => act(() => send(`${A}/lessons/${l.id}/move`, 'POST', { direction: 'up' }), 'Lesson moved.')}>↑</button>
                     <button className="btn btn-secondary btn-sm" aria-label={`Move lesson ${l.title} down`} disabled={li === m.lessons.length - 1} onClick={() => act(() => send(`${A}/lessons/${l.id}/move`, 'POST', { direction: 'down' }), 'Lesson moved.')}>↓</button>
@@ -211,7 +246,7 @@ export function AcademyCourseEditor({ courseId, onClose, onChanged }: { courseId
 
       <div className="space-y-3">
         <div className="flex items-center justify-between"><h3 className="font-semibold">Assessments</h3>
-          {!frozen && !d.quizzes.some((q) => q.is_final) && <button className="btn btn-secondary btn-sm" onClick={() => { const n = Number(window.prompt('Questions per attempt', '10')); if (n > 0) void act(() => send(`${A}/courses/${d.id}/quizzes`, 'POST', { title: 'Final assessment', is_final: true, questions_per_attempt: n, time_limit_min: 30 }), 'Final assessment added.'); }}>+ Final assessment</button>}
+          {!frozen && !d.quizzes.some((q) => q.is_final) && <button className="btn btn-secondary btn-sm" onClick={() => void addFinal()}>+ Final assessment</button>}
         </div>
         {d.quizzes.map((q) => (
           <div key={q.id} className="rounded border p-3 space-y-2">

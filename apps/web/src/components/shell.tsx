@@ -42,7 +42,7 @@ function AppShell({ children }: { children: ReactNode }) {
     <nav className="flex h-full flex-col" aria-label="Main">
       <div className="flex items-center justify-between px-5 pb-6 pt-5">
         <Link href={orgHref('/dashboard', org?.org_id)} aria-label="Bharat UCO Exchange home"><BrandLogo dark /></Link>
-        <button type="button" className="lg:hidden" style={{ color: 'var(--sidebar-text)' }} onClick={() => setDrawer(false)} aria-label="Close menu">
+        <button type="button" className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg lg:hidden" style={{ color: 'var(--sidebar-text)' }} onClick={() => setDrawer(false)} aria-label="Close menu">
           <Icon name="x" /></button>
       </div>
       <div className="flex-1 overflow-y-auto px-3">
@@ -75,6 +75,7 @@ function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen lg:pl-[248px]">
+      <a href="#main" className="skip-link">Skip to main content</a>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] lg:block" style={{ background: 'var(--sidebar)' }}>{sidebar}</aside>
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
@@ -82,7 +83,7 @@ function AppShell({ children }: { children: ReactNode }) {
           <aside className="absolute inset-y-0 left-0 w-[270px] max-w-[85vw]" style={{ background: 'var(--sidebar)' }}>{sidebar}</aside>
         </div>)}
       <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b px-4 md:px-8" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
-        <button type="button" className="lg:hidden" onClick={() => setDrawer(true)} aria-label="Open menu"><Icon name="menu" /></button>
+        <button type="button" className="-ml-2 inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-slate-100 lg:hidden" onClick={() => setDrawer(true)} aria-label="Open menu"><Icon name="menu" /></button>
         <CommandSearch orgId={org?.org_id} items={sections.flatMap((s) => s.items)} />
         <div className="ml-auto flex items-center gap-1 md:gap-3">
           <Link href={orgHref('/dashboard', org?.org_id) + '#pending'} className="rounded-lg p-2 hover:bg-slate-100" aria-label="Pending actions" title="Pending actions">
@@ -94,7 +95,7 @@ function AppShell({ children }: { children: ReactNode }) {
             onSelect={select} onSignOut={() => void session.signOut()} />
         </div>
       </header>
-      <main className="mx-auto max-w-[1440px] px-4 py-6 md:px-8">{children}</main>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[1440px] px-4 py-6 outline-none md:px-8">{children}</main>
     </div>
   );
 }

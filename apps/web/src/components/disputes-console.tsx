@@ -2,8 +2,8 @@
 import { FormEvent, useCallback, useState } from 'react';
 import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { formatDateTime, humanize } from '@/lib/format';
-import { DISPUTE_STATUS, label } from '@/lib/labels';
+import { formatDateTime, humanize, sentenceCase } from '@/lib/format';
+import { Badge, StatusBadge, useConfirm } from './ds';
 import { useLoad } from '@/lib/use-load';
 import { Segmented } from './kit';
 import { Alerts } from './ui';
@@ -41,7 +41,28 @@ export function DisputesConsole({ roles }: { roles: string[] }) {
     try { await fn(); setMsg({ notice: done }); await Promise.all([rows.reload(), one.reload()]); } catch (e) { setMsg({ error: errorMessage(e) }); }
     finally { setBusy(false); }
   }
-  const ask = (q: string, min = 5) => { const a = window.prompt(q)?.trim() ?? ''; return a.length >= min ? a : ''; };
+  const { askForm, dialog: formDialog } = useConfirm();
+
+  async function requestInfo(x: Detail) {
+    const v = await askForm({ title: 'Request information', description: 'The party is notified and the dispute waits for their response.',
+      confirmLabel: 'Send request', fields: [
+        { name: 'org', label: 'Ask which party?', kind: 'select', defaultValue: x.parties[0],
+          options: x.parties.map((p, i) => ({ value: p, label: `Party ${i + 1} (${p.slice(0, 8)})` })) },
+        { name: 'message', label: 'What do you need from them?', kind: 'textarea', minLength: 5, maxLength: 4000 }] });
+    if (v) void act(() => post(`/admin/disputes/${x.id}/request-info`, { org_id: v.org, message: v.message }), 'Information requested.');
+  }
+  async function aggregatorNotice(x: Detail) {
+    const v = await askForm({ title: 'Send a treatment notice to the aggregator', confirmLabel: 'Send notice', fields: [
+      { name: 'treatment', label: 'Proposed treatment', kind: 'select', defaultValue: 'collection_loss', options: [
+        { value: 'same_lot', label: 'Same lot' }, { value: 'cross_lot', label: 'Cross lot' }, { value: 'collection_loss', label: 'Collection loss' }] },
+      { name: 'notice', label: 'Notice to the aggregator', kind: 'textarea', minLength: 5, maxLength: 4000 }] });
+    if (v) void act(() => post(`/admin/disputes/${x.id}/aggregator-notice`, { proposed_treatment: v.treatment, notice: v.notice }), 'Treatment notice sent.');
+  }
+  async function internalNote(x: Detail) {
+    const v = await askForm({ title: 'Add an internal note', description: 'Visible to COSMY Group staff only.', confirmLabel: 'Add note',
+      fields: [{ name: 'note', label: 'Note', kind: 'textarea', maxLength: 4000 }] });
+    if (v) void act(() => post(`/admin/disputes/${x.id}/notes`, { note: v.note }), 'Note added.');
+  }
 
   function propose(e: FormEvent<HTMLFormElement>, appeal: boolean) {
     e.preventDefault();
@@ -80,6 +101,7 @@ export function DisputesConsole({ roles }: { roles: string[] }) {
 
   return (
     <div className="space-y-6">
+      {formDialog}
       <Segmented label="Dispute queue" options={QUEUES} value={queue} onChange={setQueue} />
       <Alerts error={msg.error ?? rows.error ?? one.error} notice={msg.notice} />
       <section className="card card-flush">
@@ -91,10 +113,10 @@ export function DisputesConsole({ roles }: { roles: string[] }) {
             {list.map((r) => (
               <tr key={r.id}>
                 <td>{formatDateTime(r.created_at)}<div className="text-xs muted">{r.raised_by === 'system' ? 'system' : 'party'}</div></td>
-                <td className="capitalize">{r.subject_type}</td><td className="capitalize">{humanize(r.category)}</td>
-                <td>{formatDateTime(r.sla_due_at)}{r.sla_breached_at && <span className="badge badge-red ml-1">breached</span>}
-                  {r.evidence_overdue && <span className="badge badge-amber ml-1">evidence overdue</span>}</td>
-                <td><span className="badge">{label(DISPUTE_STATUS, r.status)}</span>{r.outcome && <div className="text-xs muted">{humanize(r.outcome)}</div>}</td>
+                <td>{sentenceCase(r.subject_type)}</td><td>{sentenceCase(r.category)}</td>
+                <td>{formatDateTime(r.sla_due_at)}{r.sla_breached_at && <Badge tone="danger" className="ml-1">SLA breached</Badge>}
+                  {r.evidence_overdue && <Badge tone="warning" className="ml-1">Evidence overdue</Badge>}</td>
+                <td><StatusBadge domain="dispute" status={r.status} />{r.outcome && <div className="text-xs muted">{sentenceCase(r.outcome)}</div>}</td>
                 <td><button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpenId(r.id)}>Open</button></td>
               </tr>))}
           </tbody>
@@ -104,29 +126,21 @@ export function DisputesConsole({ roles }: { roles: string[] }) {
       {d && (
         <section className="card space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><h2 className="text-xl font-bold capitalize">{humanize(d.category)} · {d.subject_type}</h2>
-              <p className="text-sm muted">{label(DISPUTE_STATUS, d.status)} · subject {d.subject_id.slice(0, 8)} · {d.parties.length} part{d.parties.length === 1 ? 'y' : 'ies'}</p></div>
+            <div><h2 className="text-xl font-bold">{sentenceCase(d.category)} · {d.subject_type}</h2>
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm muted"><StatusBadge domain="dispute" status={d.status} /> subject {d.subject_id.slice(0, 8)} · {d.parties.length} part{d.parties.length === 1 ? 'y' : 'ies'}</p></div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpenId(null)}>Close</button>
           </div>
           <p className="text-sm">{d.description}</p>
           <div className="flex flex-wrap gap-2">
             {d.status === 'open' && <button className="btn btn-sm" disabled={busy} onClick={() => act(() => post(`/admin/disputes/${d.id}/claim`), 'Claimed.')}>Claim</button>}
-            {d.status === 'under_review' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => {
-              const n = Number(window.prompt(`Ask which party? ${d.parties.map((p, i) => `${i + 1}. ${p.slice(0, 8)}`).join('  ')}`, '1'));
-              const message = ask('What do you need from them?'); if (d.parties[n - 1] && message) void act(() => post(`/admin/disputes/${d.id}/request-info`, { org_id: d.parties[n - 1], message }), 'Information requested.');
-            }}>Request information…</button>}
-            {d.status === 'under_review' && d.subject_type === 'collection' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => {
-              const t = window.prompt('Proposed treatment: same_lot, cross_lot or collection_loss', 'collection_loss')?.trim() ?? '';
-              const notice = ask('Notice to the aggregator'); if (t && notice) void act(() => post(`/admin/disputes/${d.id}/aggregator-notice`, { proposed_treatment: t, notice }), 'Treatment notice sent.');
-            }}>Aggregator notice…</button>}
-            {!['closed', 'withdrawn'].includes(d.status) && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => {
-              const note = ask('Internal note (staff only)', 1); if (note) void act(() => post(`/admin/disputes/${d.id}/notes`, { note }), 'Note added.');
-            }}>Internal note…</button>}
+            {d.status === 'under_review' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void requestInfo(d)}>Request information…</button>}
+            {d.status === 'under_review' && d.subject_type === 'collection' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void aggregatorNotice(d)}>Aggregator notice…</button>}
+            {!['closed', 'withdrawn'].includes(d.status) && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void internalNote(d)}>Internal note…</button>}
           </div>
           <h3 className="font-semibold">Thread</h3>
           <ul className="space-y-2 text-sm">{d.evidence.map((e) => (
             <li key={e.id} className="rounded-xl border px-4 py-2" style={{ borderColor: 'var(--border)' }}>
-              <span className={`badge ${e.internal ? 'badge-amber' : ''}`}>{e.internal ? 'internal' : humanize(e.kind)}</span>{' '}
+              <Badge tone={e.internal ? 'warning' : 'neutral'}>{e.internal ? 'Internal' : sentenceCase(e.kind)}</Badge>{' '}
               <span className="muted">{e.org_id ? e.org_id.slice(0, 8) : 'COSMY Group'} · {formatDateTime(e.at)}</span>
               {e.comment && <p className="mt-1">{e.comment}</p>}{e.file_id && <p className="mt-1 text-xs muted">file {e.file_id.slice(0, 8)}</p>}
             </li>))}</ul>

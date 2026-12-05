@@ -11,6 +11,8 @@ import { useLoad } from '@/lib/use-load';
 import { orgHref } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
 import { MobileOtpFlow } from '@/components/mobile-otp';
+import { RecoveryCodesPanel, RegenerateRecoveryCodes } from '@/components/recovery-codes';
+import { Badge, useConfirm } from '@/components/ds';
 import { Alerts } from '@/components/ui';
 import { formatIndianMobile } from '@/lib/mobile';
 
@@ -33,6 +35,7 @@ function Settings() {
   const session = useSession();
   const { me } = session;
   const { busy, error, notice, run } = useAction(session.reload);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [mfa, setMfa] = useState<{ secret: string } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [changingMobile, setChangingMobile] = useState(false);
@@ -65,6 +68,7 @@ function Settings() {
   if (!me) return <p className="muted">{session.error ?? 'Loading…'}</p>;
   return (
     <div>
+      {confirmDialog}
       <h1 className="text-[26px] font-bold">Settings</h1>
       <p className="mt-1 text-[15px] muted">Manage your account and preferences</p>
       <div className="mt-6 grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
@@ -85,11 +89,11 @@ function Settings() {
               <div className="flex items-center gap-4">
                 <span className="flex h-16 w-16 items-center justify-center rounded-full text-2xl font-bold text-white" style={{ background: 'var(--brand)' }}>
                   {(me.name[0] ?? 'C').toUpperCase()}</span>
-                <div><p className="text-lg font-semibold">{me.name}</p><p className="muted">{me.email}</p></div>
+                <div className="min-w-0"><p className="text-lg font-semibold">{me.name}</p><p className="muted break-all">{me.email}</p></div>
               </div>
               <dl className="grid gap-4 sm:grid-cols-2">
-                <div><dt className="label">Name</dt><dd className="input flex items-center bg-slate-50">{me.name}</dd></div>
-                <div><dt className="label">Email</dt><dd className="input flex items-center bg-slate-50">{me.email}
+                <div className="min-w-0"><dt className="label">Name</dt><dd className="input flex items-center bg-slate-50">{me.name}</dd></div>
+                <div className="min-w-0"><dt className="label">Email</dt><dd className="input flex items-center gap-2 bg-slate-50"><span className="min-w-0 break-all">{me.email}</span>
                   {me.email_verified ? <span className="badge badge-green ml-auto">Verified</span> : <span className="badge badge-amber ml-auto">Not verified</span>}</dd></div>
               </dl>
               {me.platform_roles.length > 0 && <p className="text-sm">COSMY Group staff roles: {me.platform_roles.join(', ')} · <Link className="underline" href="/admin">Open COSMY Group console</Link></p>}
@@ -120,13 +124,15 @@ function Settings() {
               </section>
               <section className="card space-y-3">
                 <h2 className="panel-title">Two-factor authentication</h2>
-                {recoveryCodes && (
-                  <div className="space-y-2 text-sm" role="status">
-                    <p><strong>Save these recovery codes now.</strong> Each one signs you in once if you lose your authenticator. They will not be shown again.</p>
-                    <ul className="grid grid-cols-2 gap-1 font-mono">{recoveryCodes.map((c) => <li key={c}>{c}</li>)}</ul>
-                    <button className="btn" onClick={() => setRecoveryCodes(null)}>I have saved them</button>
-                  </div>)}
-                {me.mfa_enabled ? <p className="flex items-center gap-2 text-sm"><span className="badge badge-green">On</span>You will be asked for an authenticator code when you sign in.</p> : mfa ? (
+                {recoveryCodes && <RecoveryCodesPanel codes={recoveryCodes} onDone={() => setRecoveryCodes(null)} />}
+                {me.mfa_enabled ? (
+                  <div className="space-y-3">
+                    <p className="flex items-center gap-2 text-sm"><Badge tone="success">On</Badge>You will be asked for an authenticator code when you sign in.</p>
+                    {!recoveryCodes && <div className="text-sm">
+                      <p className="mb-2 muted">Lost your recovery codes, or used most of them? Issue a new set; the old ones stop working.</p>
+                      <RegenerateRecoveryCodes />
+                    </div>}
+                  </div>) : mfa ? (
                   <form onSubmit={enableMfa} className="space-y-2 text-sm">
                     <p>Add this key to your authenticator app, then enter the 6-digit code it shows.</p>
                     <code className="block break-all rounded-lg bg-slate-50 p-3">{mfa.secret}</code>
@@ -147,8 +153,8 @@ function Settings() {
                     {(sessions.data ?? []).map((s) => (
                       <tr key={s.id}><td>{formatDateTime(s.created_at)} {s.current && <span className="badge badge-green ml-1">This device</span>}</td>
                         <td>{formatDateTime(s.last_used_at)}</td><td>{formatDateTime(s.expires_at)}</td>
-                        <td>{!s.current && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => {
-                          if (window.confirm('Sign this session out?')) void run(`revoke-${s.id}`, () => api(`/me/sessions/${s.id}`, { method: 'DELETE' }), 'Session signed out.').then(() => sessions.reload());
+                        <td>{!s.current && <button className="btn btn-danger btn-sm" disabled={busy} onClick={async () => {
+                          if (await confirm({ title: 'Sign this session out?', description: 'That device will need to sign in again.', confirmLabel: 'Sign out', tone: 'danger' })) void run(`revoke-${s.id}`, () => api(`/me/sessions/${s.id}`, { method: 'DELETE' }), 'Session signed out.').then(() => sessions.reload());
                         }}>Sign out</button>}</td></tr>))}
                   </tbody></table></div>
               </section>

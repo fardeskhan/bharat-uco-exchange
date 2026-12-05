@@ -4,17 +4,20 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { api, json } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
+import { PASSWORD_MIN, passwordRules, validate } from '@/lib/validation';
+import { Field } from '@/components/ds';
 import { BrandMark, Icon } from '@/components/icons';
 
 // Reset password (§16.5): the single-use token from the e-mail link plus a new password (at least 10 characters, the
 // server's policy). A successful reset signs the account out everywhere, so the next step is to sign in.
 
-const MIN_LENGTH = 10;
+type Errors = { password?: string; confirm?: string };
 
 function Reset() {
   const token = useSearchParams().get('token');
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -22,8 +25,11 @@ function Reset() {
     setError(null);
     const f = new FormData(e.currentTarget);
     const password = String(f.get('password') ?? '');
-    if (password.length < MIN_LENGTH) { setError(`Use at least ${MIN_LENGTH} characters.`); return; }
-    if (password !== String(f.get('confirm') ?? '')) { setError('The two passwords do not match.'); return; }
+    const confirm = String(f.get('confirm') ?? '');
+    const errors: Errors = validate({ password }, { password: passwordRules('New password') });
+    if (!errors.password && password !== confirm) errors.confirm = 'The two passwords do not match.';
+    setFieldErrors(errors);
+    if (errors.password || errors.confirm) { document.getElementsByName(errors.password ? 'password' : 'confirm')[0]?.focus(); return; }
     setBusy(true);
     try {
       await api('/auth/password/reset', { method: 'POST', ...json({ token, password }) });
@@ -46,19 +52,21 @@ function Reset() {
   }
 
   return (
-    <form onSubmit={submit} className="card w-full max-w-[440px] space-y-5 p-7 md:p-9" style={{ boxShadow: 'var(--shadow-lg)' }}>
+    <form onSubmit={submit} noValidate className="card w-full max-w-[440px] space-y-5 p-7 md:p-9" style={{ boxShadow: 'var(--shadow-lg)' }}>
       <div className="flex flex-col items-center text-center">
         <BrandMark size={48} />
         <h1 className="mt-6 text-[24px] font-bold">{done ? 'Password changed' : 'Choose a new password'}</h1>
-        <p className="mt-1 muted">{done ? 'You have been signed out on every device. Sign in with your new password.'
-          : `At least ${MIN_LENGTH} characters. Resetting signs you out on every device.`}</p>
+        <p className="mt-1 muted" role={done ? 'status' : undefined}>{done ? 'You have been signed out on every device. Sign in with your new password.'
+          : `At least ${PASSWORD_MIN} characters. Resetting signs you out on every device.`}</p>
       </div>
       {!done && (
         <>
-          <div><label className="label" htmlFor="password">New password</label>
-            <input className="input" id="password" name="password" type="password" required minLength={MIN_LENGTH} maxLength={200} autoComplete="new-password" /></div>
-          <div><label className="label" htmlFor="confirm">Repeat the new password</label>
-            <input className="input" id="confirm" name="confirm" type="password" required minLength={MIN_LENGTH} maxLength={200} autoComplete="new-password" /></div>
+          <Field label="New password" required error={fieldErrors.password} hint={`At least ${PASSWORD_MIN} characters.`}>
+            {(p) => <input className="input" name="password" type="password" maxLength={200} autoComplete="new-password" {...p} />}
+          </Field>
+          <Field label="Repeat the new password" required error={fieldErrors.confirm}>
+            {(p) => <input className="input" name="confirm" type="password" maxLength={200} autoComplete="new-password" {...p} />}
+          </Field>
         </>
       )}
       {error && <p className="error text-sm" role="alert">{error}</p>}

@@ -14,6 +14,7 @@ import { orgHref, useOrgSelection } from '@/lib/use-org';
 import { Icon } from '@/components/icons';
 import { EmptyState, KpiCard } from '@/components/kit';
 import { Alerts, OrgGate, OrgPicker, SectionError } from '@/components/ui';
+import { Badge, StatusBadge, useConfirm } from '@/components/ds';
 
 // M3 inventory (v3.2 §4.2, §10.3, §11.11, §11.12, §13.7) for aggregator owners and staff (inventory:manage), in the COSMY design:
 // stock KPIs, lots, receipt of generator-confirmed collections, storage locations, and a lot panel with adjustments
@@ -31,7 +32,6 @@ interface Prov { movement_id: string; type: string; qty_kg: string; generator_or
 interface Receivable { record_id: string; qty_kg: string; site: string; generator_org: string; confirmed_at: string }
 
 type Tab = 'lots' | 'receive' | 'storage';
-const LOT_BADGE: Record<string, string> = { active: 'badge-green', quarantined: 'badge-red', depleted: 'badge-amber', closed: '' };
 const text = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 
 function Inventory() {
@@ -62,6 +62,7 @@ function Inventory() {
     await Promise.all([storage.reload(), lots.reload(), active.reload(), receivable.reload(), open.reload()]);
   }, [storage, lots, active, receivable, open]);
   const { busy, error, notice, run, setError } = useAction(reloadAll);
+  const { confirm, askReason, dialog: confirmDialog } = useConfirm();
   const post = <T = Record<string, unknown>,>(path: string, body: unknown = {}, idempotencyKey?: string) =>
     api<T>(path, { method: 'POST', ...o, ...json(body), idempotencyKey });
 
@@ -90,7 +91,7 @@ function Inventory() {
     const lotId = String(new FormData(e.currentTarget).get('lot_id'));
     void run('receive', async (k) => { await post(`/lots/${lotId}/receive`, { record_ids: [...selected] }, k); setSelected(new Set()); }, 'Received into the lot.');
   }
-  function adjust(e: FormEvent<HTMLFormElement>, lotId: string) {
+  async function adjust(e: FormEvent<HTMLFormElement>, lotId: string) {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
@@ -100,17 +101,19 @@ function Inventory() {
       const reason = text(f, 'reason');
       if (reason.length < 5) throw new ClientError('Describe what happened (at least 5 characters).');
       const files = requireFiles(filesIn(form, 'evidence'), { accept: DOCUMENT_ACCEPT, what: 'evidence photo or document' });
-      if (!window.confirm(`Record a ${direction} of ${qty} kg on this lot?`)) return;
+      if (!(await confirm({ title: `Record a ${direction} of ${qty} kg on this lot?`, confirmLabel: 'Record adjustment',
+        description: 'Adjustments above the approval threshold go to COSMY Group for approval before they apply.' }))) return;
       void run('adjust', async (k) => post<{ applied?: boolean }>(`/lots/${lotId}/adjustments`, { direction, qty_kg: qty, reason_code: text(f, 'reason_code'), reason,
         evidence_file_ids: await uploadFiles(orgId!, 'evidence', files) }, k),
       (r) => r.applied ? 'Adjustment applied (it is visible to COSMY Group reviewers).' : 'Above the approval threshold: sent to COSMY Group for approval.').then(resetOn(form));
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
   }
-  function withReason(slot: string, path: string, done: string) {
-    const reason = window.prompt('Reason (at least 5 characters)');
-    if (reason === null) return;
-    if (reason.trim().length < 5) { setError('The reason must be at least 5 characters.'); return; }
-    void run(slot, () => post(path, { reason: reason.trim() }), done);
+  const REASON_TITLES: Record<string, [string, string, 'primary' | 'danger']> = { quarantine: ['Quarantine this lot?', 'Quarantine lot', 'danger'],
+    release: ['Release this lot from quarantine?', 'Release lot', 'primary'], close: ['Close this lot?', 'Close lot', 'primary'] };
+  async function withReason(slot: string, path: string, done: string) {
+    const [title, confirmLabel, tone] = REASON_TITLES[slot] ?? ['Give a reason', 'Continue', 'primary'];
+    const reason = await askReason({ title, confirmLabel, tone });
+    if (reason) void run(slot, () => post(path, { reason }), done);
   }
 
   const lotList = lots.data ?? [];
@@ -121,6 +124,7 @@ function Inventory() {
 
   return (
     <div>
+      {confirmDialog}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div><h1 className="text-[26px] font-bold">Inventory</h1><p className="mt-1 text-[15px] muted">Your UCO stock, lots and storage</p></div>
         <div className="flex flex-wrap items-center gap-2">
@@ -170,7 +174,7 @@ function Inventory() {
                     <tr key={l.id} style={l.id === openId ? { background: 'var(--brand-soft)' } : undefined}>
                       <td className="font-semibold">{l.lot_code}</td><td>{l.uco_grade ?? '—'}</td><td>{l.storage_location}</td>
                       <td className="font-semibold">{l.qty_available} kg</td><td>{l.qty_reserved} kg</td><td>{l.qty_received} kg</td>
-                      <td><span className={`badge ${LOT_BADGE[l.status] ?? ''}`}>{label(LOT_STATUS, l.status)}</span></td>
+                      <td><StatusBadge domain="lot" status={l.status} /></td>
                       <td><button className="btn btn-secondary btn-sm" onClick={() => setOpenId(l.id === openId ? null : l.id)}>{l.id === openId ? 'Hide' : 'Details'}</button></td>
                     </tr>))}
                 </tbody>
@@ -208,9 +212,10 @@ function Inventory() {
                     {storage.data?.length === 0 && <tr><td colSpan={6} className="muted">No storage locations yet.</td></tr>}
                     {(storage.data ?? []).map((s) => (
                       <tr key={s.id}><td className="font-semibold">{s.name}</td><td>{s.pincode}</td><td>{s.ownership === 'own' ? 'Own' : 'Third party'}</td>
-                        <td>{s.capacity_kg ? `${s.capacity_kg} kg` : '—'}</td><td>{s.archived_at ? <span className="badge">archived</span> : <span className="badge badge-green">active</span>}</td>
+                        <td>{s.capacity_kg ? `${s.capacity_kg} kg` : '—'}</td><td>{s.archived_at ? <Badge>Archived</Badge> : <Badge tone="success">Active</Badge>}</td>
                         <td>{!s.archived_at && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => {
-                          if (window.confirm(`Archive storage location ${s.name}?`)) void run(`archive-${s.id}`, () => post(`/storage-locations/${s.id}/archive`), 'Location archived.');
+                          void confirm({ title: `Archive storage location ${s.name}?`, confirmLabel: 'Archive location', tone: 'danger' })
+                            .then((yes) => yes && run(`archive-${s.id}`, () => post(`/storage-locations/${s.id}/archive`), 'Location archived.'));
                         }}>Archive</button>}</td></tr>))}
                   </tbody>
                 </table></div>
@@ -231,7 +236,7 @@ function Inventory() {
               <SectionError what="this lot" error={open.error} />
               {!lot ? <p className="muted">{open.loading ? 'Loading…' : ''}</p> : (<>
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div><h2 className="text-xl font-bold">{lot.lot_code} <span className={`badge ${LOT_BADGE[lot.status] ?? ''} ml-2 align-middle`}>{label(LOT_STATUS, lot.status)}</span></h2>
+                  <div><h2 className="text-xl font-bold">{lot.lot_code} <StatusBadge domain="lot" status={lot.status} className="ml-2 align-middle" /></h2>
                     <p className="muted">{lot.storage_location}{lot.uco_grade ? ` · Grade ${lot.uco_grade}` : ''}</p></div>
                   <div className="flex flex-wrap gap-2">
                     {lot.status === 'active' && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => withReason('quarantine', `/lots/${lot.id}/quarantine`, 'Lot quarantined.')}>Quarantine</button>}

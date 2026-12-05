@@ -18,13 +18,13 @@
   --surface-2: #f8fafb;
   --text: #0f172a;
   --text-2: #334155;
-  --muted: #64748b;
+  --muted: #5f6f86; /* 4.7:1 on --bg (WCAG AA); was #64748b, 4.39:1 */
   --border: #e4e8ec;
   --border-strong: #d3dae1;
 
-  --danger: #dc2626;
+  --danger: #c81e1e; /* 5.0:1 on --danger-soft; was #dc2626, 4.23:1 */
   --danger-soft: #fdecec;
-  --warning: #d97706;
+  --warning: #9a5a05; /* 5.0:1 on --warning-soft; was #d97706, 2.91:1 */
   --warning-soft: #fff3e3;
   --info: #2563eb;
   --info-soft: #edf2ff;
@@ -49,7 +49,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3 { color: var(--text); letter-spacing: -0.01em; }
-a { color: inherit; }
+/* In the base layer so a utility such as text-white on a link wins (unlayered CSS beats every Tailwind layer). */
+@layer base { a { color: inherit; } }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* Surfaces */
@@ -74,6 +75,8 @@ a { color: inherit; }
 .btn-danger { background: var(--surface); color: var(--danger); border-color: #f3c1c1; }
 .btn-danger:hover { background: var(--danger-soft); border-color: #f3c1c1; }
 .btn-sm { min-height: 32px; padding: 5px 12px; font-size: 13px; }
+/* A button whose label may be long (e.g. report titles in a grid): wraps, left-aligned. */
+.btn-wrap { white-space: normal; justify-content: flex-start; text-align: left; }
 .btn-block { width: 100%; }
 
 /* Forms */
@@ -112,7 +115,8 @@ a { color: inherit; }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .tab { border: 0; background: transparent; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 600; color: var(--text-2); cursor: pointer; }
 .tab[aria-selected="true"] { background: var(--sidebar); color: #fff; }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.seg { display: inline-flex; max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; overflow-y: hidden; }
+.seg button { flex: none; white-space: nowrap; }
 .seg button { border: 0; background: #fff; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--sidebar); color: #fff; border-radius: 6px; }
 
@@ -122,3 +126,90 @@ a { color: inherit; }
 /* Legacy utility kept for existing pages: table inside a card without the .table class */
 .card table:not(.table) th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; padding: 8px 6px; border-bottom: 1px solid var(--border); }
 .card table:not(.table) td { padding: 8px 6px; border-bottom: 1px solid var(--border); }
+
+/* ───────── Design system (Phase 2, 2 Dec 2026). New components use ds-* classes; existing classes above are unchanged. ───────── */
+:root {
+  --success: #157f3c; --success-soft: #e8f5ec;
+  --neutral: #475569; --neutral-soft: #eef1f4;
+  --focus-ring: 0 0 0 3px rgba(21, 127, 60, 0.22);
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 15px; --text-lg: 18px; --text-xl: 22px; --text-2xl: 26px;
+}
+/* Keyboard users skip the sidebar: hidden until focused (WCAG 2.4.1). */
+.skip-link { position: fixed; left: 12px; top: -48px; z-index: 100; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-lg); }
+.skip-link:focus { top: 12px; outline: 2px solid var(--brand); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.num, .table th.num, .table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger-solid:hover { background: #b91c1c; border-color: #b91c1c; }
+
+/* Page frame */
+.ds-page-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 24px; }
+.ds-page-title { font-size: var(--text-2xl); font-weight: 700; line-height: 1.2; margin: 0; }
+.ds-page-desc { margin: 4px 0 0; font-size: var(--text-md); color: var(--muted); max-width: 70ch; }
+.ds-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ds-page-body > * + * { margin-top: 24px; }
+.ds-section-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.ds-section-foot { font-size: var(--text-xs); color: var(--muted); }
+.ds-breadcrumbs ol { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 8px; padding: 0; font-size: var(--text-sm); color: var(--muted); }
+.ds-breadcrumbs li + li::before { content: "/"; margin-right: 6px; color: var(--border-strong); }
+.ds-breadcrumbs a { text-decoration: none; } .ds-breadcrumbs a:hover { color: var(--text); text-decoration: underline; }
+.ds-breadcrumbs [aria-current="page"] { color: var(--text-2); font-weight: 600; }
+
+/* Status badges: tone carries the meaning; text always says it (colour is never the only signal). */
+.ds-badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-size: var(--text-xs); font-weight: 600; white-space: nowrap; line-height: 1.6; }
+.ds-badge::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; opacity: 0.85; }
+.ds-badge-success { background: var(--success-soft); color: var(--success); }
+.ds-badge-warning { background: var(--warning-soft); color: #b45309; }
+.ds-badge-danger { background: var(--danger-soft); color: #b91c1c; }
+.ds-badge-info { background: var(--info-soft); color: #1d4ed8; }
+.ds-badge-neutral { background: var(--neutral-soft); color: var(--neutral); }
+
+/* Tables */
+.ds-table-wrap { overflow-x: auto; position: relative; } /* keeps .sr-only captions/headers inside the scroll box */
+.ds-table tbody tr:hover td { background: #fafbfc; }
+.ds-table td.error { color: var(--danger); background: var(--danger-soft); }
+
+/* Forms */
+.ds-field + .ds-field { margin-top: 16px; }
+.grid > .ds-field + .ds-field, .flex > .ds-field + .ds-field { margin-top: 0; } /* the grid/flex gap spaces them */
+.ds-required { color: var(--danger); }
+.ds-hint { margin: 6px 0 0; font-size: var(--text-xs); color: var(--muted); }
+.ds-field-error { margin: 6px 0 0; font-size: var(--text-sm); color: var(--danger); font-weight: 500; }
+.input[aria-invalid="true"] { border-color: var(--danger); }
+.input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15); }
+
+/* Skeletons */
+.ds-skeleton { display: inline-block; border-radius: 6px; background: linear-gradient(90deg, #eef1f4 25%, #f6f8f9 37%, #eef1f4 63%); background-size: 400% 100%; animation: ds-shimmer 1.4s ease infinite; }
+@keyframes ds-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .ds-skeleton { animation: none; } }
+
+/* Tabs */
+.ds-tablist { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 12px 12px 0; border-bottom: 1px solid var(--border); }
+.ds-tablist::-webkit-scrollbar { display: none; }
+.ds-tab { position: relative; border: 0; background: transparent; padding: 10px 14px; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.ds-tab:hover { color: var(--text); }
+.ds-tab[aria-selected="true"] { color: var(--text); }
+.ds-tab[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--brand); }
+.ds-tab-count { margin-left: 8px; display: inline-flex; min-width: 20px; justify-content: center; border-radius: 999px; padding: 0 6px; font-size: 11px; background: var(--neutral-soft); color: var(--neutral); }
+.ds-tabpanel:focus-visible { outline-offset: -2px; }
+
+/* Dialogs */
+.ds-dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, 0.45); }
+.ds-dialog { width: 100%; max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 24px; }
+.ds-dialog:focus { outline: none; }
+.ds-dialog-sm { max-width: 440px; } .ds-dialog-md { max-width: 560px; } .ds-dialog-lg { max-width: 760px; }
+.ds-dialog-title { margin: 0; font-size: var(--text-lg); font-weight: 700; }
+.ds-dialog-desc { margin-top: 8px; color: var(--text-2); }
+.ds-dialog-body { margin-top: 16px; }
+.ds-dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+
+/* Toasts */
+.ds-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 70; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); }
+.ds-toasts > div { display: flex; flex-direction: column; gap: 8px; }
+.ds-toast { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); border-left-width: 4px; box-shadow: var(--shadow-lg); font-size: var(--text-base); }
+.ds-toast-success { border-left-color: var(--success); } .ds-toast-error { border-left-color: var(--danger); } .ds-toast-info { border-left-color: var(--info); }
+.ds-toast-msg { flex: 1; }
+.ds-toast-close { border: 0; background: transparent; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; padding: 0 2px; }
+.ds-toast-close:hover { color: var(--text); }
+/* Hide on phones. Unlayered on purpose: Tailwind's `hidden` utility loses to the unlayered .btn rule. */
+@media (max-width: 639.98px) { .hide-below-sm { display: none; } }

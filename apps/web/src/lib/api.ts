@@ -82,20 +82,37 @@ function csrfCookie(): string | undefined {
 // One refresh at a time. The refresh token rotates on use, so when a page fires several requests that all get 401 (for example
 // right after a full page load, when the in-memory access token is gone), they must share a single refresh: a second, parallel
 // refresh would present the already-rotated token and fail (UAT-D1, M4 Increment 2).
-let inflight: Promise<boolean> | null = null;
+// 'limited': the API rate-limited the refresh (429, shared per-IP auth bucket). The session may be perfectly valid, so the caller gets
+// the API's own 429 error instead of being sent to sign in (Phase 9 finding).
+type RefreshResult = { kind: 'ok' } | { kind: 'failed' } | { kind: 'limited'; body: string };
+let inflight: Promise<RefreshResult> | null = null;
 
-export async function refresh(): Promise<boolean> {
+async function refreshOnce(): Promise<RefreshResult> {
+  const csrf = csrfCookie(); // read inside the lock: the previous holder may have rotated it
+  if (!csrf) return { kind: 'failed' };
+  const res = await fetch(`${apiBase()}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrf } });
+  if (res.status === 429) return { kind: 'limited', body: await res.text() };
+  if (!res.ok) return { kind: 'failed' };
+  accessToken = (await res.json()).access_token; // same identity: no identity-change event
+  return { kind: 'ok' };
+}
+
+// The same applies across tabs (Phase 9 finding): two tabs loading at once each refreshed with the same cookie, the API rotated it for
+// one and answered 401 SESSION_REVOKED to the other, which was sent to sign in although the session was fine. A Web Lock serialises
+// refreshes across every tab and document of this origin; inside the lock the browser sends the current cookie. Browsers without
+// Web Locks (and jsdom in tests) keep the per-page behaviour.
+function refreshResult(): Promise<RefreshResult> {
   if (!inflight) {
-    inflight = (async () => {
-      const csrf = csrfCookie();
-      if (!csrf) return false;
-      const res = await fetch(`${apiBase()}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-CSRF-Token': csrf } });
-      if (!res.ok) return false;
-      accessToken = (await res.json()).access_token; // same identity: no identity-change event
-      return true;
-    })().catch(() => false).finally(() => { inflight = null; });
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    const run: Promise<RefreshResult> = locks ? locks.request('ucoex-auth-refresh', refreshOnce).then((r) => r) : refreshOnce();
+    inflight = run
+      .catch((): RefreshResult => ({ kind: 'failed' })).finally(() => { inflight = null; });
   }
   return inflight;
+}
+
+export async function refresh(): Promise<boolean> {
+  return (await refreshResult()).kind === 'ok';
 }
 
 async function send(path: string, init: RequestOptions): Promise<Response> {
@@ -112,7 +129,9 @@ async function send(path: string, init: RequestOptions): Promise<Response> {
   };
   let res = await attempt();
   if (res.status === 401 && !path.startsWith('/auth/')) {
-    if (await refresh()) res = await attempt();
+    const r = await refreshResult();
+    if (r.kind === 'limited') return new Response(r.body, { status: 429, headers: { 'Content-Type': 'application/json' } });
+    if (r.kind === 'ok') res = await attempt();
     if (res.status === 401) for (const l of unauthenticatedListeners) l();
   }
   return res;
