@@ -63,6 +63,17 @@ Prepared for: Ikram, COSMY Group · Date: 10 Nov 2026 · Status: **Recommended b
 | Status wording: recommended by COSMY management | Title, §0, §3 | AUD-17 |
 | 20 new tests | §20.10 | all |
 
+### 0.5 Approved amendments after v3.2 publication
+
+Recorded in place, marked with the decision ID. Each was approved by the product owner on behalf of COSMY (SPEC-50/51 on 23 November 2026; SPEC-44 and SVC-08 on 23–28 November 2026) and is listed in `planning/decision-register.md` §5–§6. No other clause changed.
+
+| ID | Change | Where |
+|---|---|---|
+| SPEC-50 | `GET /me` returns `my_permissions` for each membership (UI visibility only; the API authorizes every request independently). `GET /orgs/{id}` keeps `my_role` and `my_permissions` | §13.2 |
+| SPEC-51 | New `GET /orgs/{id}/collection-agents` (`collection:manage`): active collection agents, `user_id` and name only. The active-agent rule also applies to scheduling and reassignment. `/orgs/{id}/members` stays owner-only | §13.3, §13.6 (schedule, reassign) |
+| SPEC-44 | A system-opened quantity dispute closes by recorded bilateral agreement once the `mutual_agreement` determination is posted (new dispute outcome `mutual_agreement`) | §11.18 |
+| SVC-08 | Escalation notices go to Super Admins and the Independent Reviewers eligible for the action; newly eligible reviewers are notified when eligibility is recorded. Visibility stays as §5.8 | §5.7 step 2 |
+
 ---
 
 ## 1. Executive summary
@@ -439,7 +450,7 @@ A failed check returns `403 CONFLICT_OF_INTEREST`, and the action stays pending.
 
 ### 5.7 When nobody eligible is available: escalation, never a bypass
 1. The action stays `pending`. **The system never relaxes an eligibility rule.**
-2. After 48h (P-07) it becomes `escalated`. The Super Admins and the Independent Reviewer are notified with the list of eligible but unavailable people.
+2. After 48h (P-07) it becomes `escalated`. The Super Admins and the Independent Reviewer are notified with the list of eligible but unavailable people. **[SVC-08]** "The Independent Reviewer" means the Independent Reviewers eligible for that action: a reviewer who cannot open it (§5.8) is not notified. A reviewer who becomes eligible later (for example a temporary external reviewer appointed under step 4) is notified when the eligibility refresh records it.
 3. If *nobody* is eligible (for example, everyone is conflicted), the action becomes `external_review_required`. COSMY appoints an external reviewer, who gets a temporary Independent Reviewer account (time-boxed, 2FA, maker-checker on the grant). There's no offline approval without an in-app action.
 4. While an action is pending, the affected record stays in its current state. No accrual happens without an approved determination. Overdue escalation on held obligations stays paused while the delay is on COSMY's side (§11.18).
 5. **[v3]** An `escalated` action expires after 7 days (P-07). The maker must re-propose; the record is unchanged. An `external_review_required` action never expires. The lifecycle is §11.19.
@@ -1407,6 +1418,7 @@ Outcome codes (`disputes.outcome`): `upheld`, `rejected`, `adjusted`, `voided`, 
 | determination_pending → resolved | Checker per §5.4 | POST /admin/actions/{id}/approve | Re-authentication with 2FA. Executes the effects (through `post_determination` and `inv_apply_movement`: determination, ledger entries, inventory movements, corrected records) **in one transaction**. Sets `resolved_at` and `appeal_deadline` (B10) | via appeal | dispute.resolved |
 | resolved → appealed | A party | POST /disputes/{id}/appeal {grounds, evidence} | Before `appeal_deadline` (B10). Once per party. Only for outcomes that can be appealed (§9.7) | — | dispute.appealed |
 | appealed → closed (appeal withdrawn) | Sys | a `mutual_agreement` determination is posted during the appeal (§9.4 step 3) | Appeal decision recorded as `withdrawn` | N | dispute.appeal_withdrawn |
+| open, under_review, awaiting_party → closed (bilateral agreement) **[SPEC-44]** | Sys | a **system-opened** `quantity` dispute (no raising party) on a deal, after both parties confirmed the same quantity and the `mutual_agreement` determination is posted, in the same transaction | outcome `mutual_agreement` (not a merits decision); rationale names the determination; deal and obligation holds released only when no other deal-affecting dispute is open, resolved-in-appeal-window or appealed. Party-raised disputes and disputes in `determination_pending` or later are not touched | N | dispute.closed_by_agreement (+ deal.hold_released) |
 | appealed → closed | Appeal decider per §5.4 (not involved before) | POST /admin/disputes/{id}/appeal-decision | Outcome confirmed or changed. A change executes new effects (reversal plus new entries) | N | dispute.appeal_decided |
 | resolved → closed | Sys | `appeal_deadline` passed with no appeal, or every party has appealed and been decided | — | N | dispute.closed |
 | open, under_review, awaiting_party → withdrawn | Raiser | POST /disputes/{id}/withdraw | — | N | dispute.withdrawn |
@@ -1649,7 +1661,7 @@ erDiagram
 | POST | /auth/refresh | Rotate the refresh token | Refresh cookie plus CSRF token | — | — | reuse revokes the family |
 | POST | /auth/logout | Revoke the session | Auth | — | ✓ | |
 | POST | /auth/password/forgot, /auth/password/reset | Reset | Public, rate-limited | — | ✓ | generic responses; reset revokes all sessions |
-| GET | /me, /me/sessions; DELETE /me/sessions/{id} | Profile, sessions | Auth | — | ✓ (revoke) | |
+| GET | /me, /me/sessions; DELETE /me/sessions/{id} | Profile, sessions | Auth | — | ✓ (revoke) | **[SPEC-50]** `GET /me` lists each active membership as `{org_id, org_type, legal_name, role, my_permissions[], verification_status, status}`. `my_permissions` are the membership role's current grants, read from the same role–permission data the API authorizes with (never a cached or hard-coded mapping). They guide what the UI shows; they grant nothing, and every endpoint still checks the caller's permission itself. `GET /orgs/{id}` keeps `my_role` and `my_permissions` |
 | POST | /me/close | Close own account (§11.1) | Auth, re-authentication | — | ✓ | 409 while the user owns an org with open obligations |
 
 ### 13.3 Organizations and verification
@@ -1662,6 +1674,7 @@ erDiagram
 | POST | /orgs/{id}/documents | Register an uploaded document (file_id, doc_type, number, expiry) | Org `org:manage` | Idem | ✓ |
 | POST | /orgs/{id}/submit-verification | Move to pending review | Org owner | — | ✓ |
 | POST/GET | /orgs/{id}/members; DELETE /orgs/{id}/members/{mid} | Invite, list, remove | Org owner | — | ✓ |
+| GET | /orgs/{id}/collection-agents | **[SPEC-51]** Agent picker for scheduling: `[{user_id, name}]` only (no email, no other members or membership details). Active agent = membership of this org with role `collection_agent`, status `active`, not removed, linked to a user (not an unaccepted invitation) whose account status is `active` (locked, suspended, closed and unverified accounts are excluded). `POST /collections/{id}/schedule` and `/reassign` apply the same rule (`422 AGENT_NOT_ELIGIBLE`) | Org `collection:manage` | — | — |
 | GET | /files/{id}/download-url | Signed GET | Owner org or authorized platform role (+ reason for staff) | — | ✓ (staff) |
 
 ### 13.4 Academy and certificates (Release B)
@@ -1707,8 +1720,8 @@ erDiagram
 | POST | /collections | → requested | Verified generator `collection:request` | ✓ | 422 ORG_NOT_VERIFIED. Site must belong to the org |
 | POST | /collections/{id}/accept | requested → accepted | Routed aggregator `collection:manage` | — | 403 if not routed to this org |
 | POST | /collections/{id}/decline | reroute (stays requested) | Routed aggregator | — | Reason required |
-| POST | /collections/{id}/schedule | accepted / no_show → scheduled | Aggregator | ✓ | Body `{slot_start, slot_end, agent_user_id, vehicle_no}`. Agent must be an active `collection_agent` member |
-| POST | /collections/{id}/reassign | scheduled → scheduled | Aggregator | ✓ | New agent |
+| POST | /collections/{id}/schedule | accepted / no_show → scheduled | Aggregator | ✓ | Body `{slot_start, slot_end, agent_user_id, vehicle_no}`. Agent must be an active `collection_agent` member (**[SPEC-51]** active-agent rule in §13.3, including an active user account; agents to pick from: `GET /orgs/{id}/collection-agents`) |
+| POST | /collections/{id}/reassign | scheduled → scheduled | Aggregator | ✓ | New agent (same **[SPEC-51]** active-agent rule) |
 | POST | /collections/{id}/start | scheduled → in_progress | Assigned agent | — | |
 | POST | /collections/{id}/no-show | scheduled / in_progress → no_show | Assigned agent | ✓ | Note or photo |
 | POST | /collections/{id}/records | in_progress → collected | Assigned agent / aggregator owner | ✓ (required) | kg > 0. At least one scale_photo file_id. A duplicate photo hash raises a flag but isn't blocked |

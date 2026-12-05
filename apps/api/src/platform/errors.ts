@@ -8,6 +8,8 @@ export class AppError extends Error {
     public readonly code: string,
     message: string,
     public readonly details?: unknown,
+    /** Sent as the Retry-After header (seconds), e.g. on 429. */
+    public readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -22,7 +24,7 @@ export const Errors = {
   notFound: () => new AppError(404, 'NOT_FOUND', 'Not found.'),
   conflict: (code: string, msg: string) => new AppError(409, code, msg),
   business: (code: string, msg: string, details?: unknown) => new AppError(422, code, msg, details),
-  rateLimited: () => new AppError(429, 'RATE_LIMITED', 'Too many requests. Try again later.'),
+  rateLimited: (retryAfterSeconds?: number) => new AppError(429, 'RATE_LIMITED', 'Too many requests. Try again later.', undefined, retryAfterSeconds),
 };
 
 @Catch()
@@ -42,6 +44,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof AppError) {
       ({ status, code, message, details } = exception);
+      if (exception.retryAfterSeconds !== undefined) res.setHeader('Retry-After', String(exception.retryAfterSeconds));
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
       code = status === 404 ? 'NOT_FOUND' : status === 400 ? 'VALIDATION_ERROR' : 'HTTP_ERROR';

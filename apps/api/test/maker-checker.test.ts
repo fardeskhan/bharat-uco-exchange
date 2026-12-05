@@ -158,11 +158,33 @@ describe('Maker-checker engine (v3.2 §5.4–§5.7, §11.19)', () => {
     const owner = await newUser(ctx, 'rej');
     const org = await createOrg(ctx, owner, 'buyer');
     const p = await proposeSuspend(org.id);
-    expect((await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(comp)).send({ reason: 'Maker cannot reject' })).status).toBe(403);
-    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(sa2)).send({ reason: 'Insufficient grounds (synthetic)' });
+    expect((await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(comp))
+      .send({ reason: 'Maker cannot reject', ...(await reauth(comp)) })).status).toBe(403);
+    const res = await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/reject`).set(bearer(sa2))
+      .send({ reason: 'Insufficient grounds (synthetic)', ...(await reauth(sa2)) });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('rejected');
     expect((await ctx.owner.organization.findUniqueOrThrow({ where: { id: org.id } })).status).toBe('active');
+  });
+
+  it('SVC-09 (§13.12): a rejection needs 2FA re-authentication, like an approval; without it nothing changes', async () => {
+    const owner = await newUser(ctx, 'rej2');
+    const org = await createOrg(ctx, owner, 'buyer');
+    const p = await proposeSuspend(org.id);
+    const url = `/api/v1/admin/actions/${p.body.id}/reject`;
+    // No credentials at all: refused by validation before anything is decided.
+    expect((await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'No step-up given (synthetic)' })).status).toBe(400);
+    // A wrong password with a current code: 401 REAUTH_FAILED, audited.
+    const bad = await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'Wrong password (synthetic)', ...(await reauth(sa2)), password: 'not-the-password-1' });
+    expect([bad.status, bad.body.error.code]).toEqual([401, 'REAUTH_FAILED']);
+    // A malformed code: 400.
+    expect((await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'Bad code (synthetic)', password: 'x', totp_code: '12ab56' })).status).toBe(400);
+    const a = await ctx.owner.adminAction.findUniqueOrThrow({ where: { id: p.body.id } });
+    expect([a.status, a.checkerId]).toEqual(['pending', null]);
+    expect(await ctx.owner.auditLog.count({ where: { action: 'user.reauth_failed', resourceId: sa2.userId } })).toBeGreaterThan(0);
+    // With step-up, the same checker can reject.
+    const ok = await http(ctx).post(url).set(bearer(sa2)).send({ reason: 'Insufficient grounds (synthetic)', ...(await reauth(sa2)) });
+    expect([ok.status, ok.body.status]).toEqual([200, 'rejected']);
   });
 
   it('MC-07: an expired temporary Independent Reviewer grant can no longer approve', async () => {
@@ -229,5 +251,47 @@ describe('Escalation, expiry and external review (P-07, §5.7; MC-05, MC-06, ADM
     expect(await ctx.owner.auditLog.count({ where: { resourceId: p.body.id, action: { in: ['admin_action.escalated', 'admin_action.expired'] } } })).toBe(2);
     // An expired action can't be approved.
     expect((await http(ctx).post(`/api/v1/admin/actions/${p.body.id}/approve`).set(bearer(sa2)).send(await reauth(sa2))).status).toBe(409);
+  });
+
+  it('SVC-08: escalation notifies Super Admins and eligible Independent Reviewers only; a conflicted reviewer is neither told nor able to open it', async () => {
+    const owner = await newUser(ctx, 'svc8');
+    const org = await createOrg(ctx, owner, 'generator');
+    const conflicted = await newStaff(ctx, ['independent_reviewer'], 'svc8irx');
+    await ctx.owner.staffConflict.create({ data: { userId: conflicted.userId, orgId: org.id, kind: 'other', declaredBy: conflicted.userId } });
+    const p = await proposeSuspend(org.id);
+    expect(p.body.eligible_approver_ids).not.toContain(conflicted.userId);
+    const svc = ctx.app.get(AdminActionsService);
+    await svc.runEscalation(new Date(Date.now() + 49 * 3600_000));
+    expect((await ctx.owner.adminAction.findUniqueOrThrow({ where: { id: p.body.id } })).status).toBe('escalated');
+    const mails = ctx.mail.captured.filter((m) => m.template === 'admin_action_escalated' && m.data.action_id === p.body.id);
+    expect(mails.some((m) => m.to === sa1.email)).toBe(true);
+    expect(mails.some((m) => m.to === ir.email)).toBe(true); // eligible reviewer
+    expect(mails.some((m) => m.to === conflicted.email)).toBe(false);
+    expect((await http(ctx).get(`/api/v1/admin/actions/${p.body.id}`).set(bearer(conflicted))).status).toBe(404);
+  });
+
+  it('SVC-08: an appointed reviewer is notified once eligibility is recorded, and only then can open the action', async () => {
+    const owner = await newUser(ctx, 'svc8b');
+    const org = await createOrg(ctx, owner, 'buyer');
+    const roles = await ctx.owner.role.findMany({ where: { code: { in: ['super_admin', 'independent_reviewer'] } } });
+    const holders = await ctx.owner.platformStaffRole.findMany({ where: { roleId: { in: roles.map((r) => r.id) }, revokedAt: null } });
+    for (const uid of new Set(holders.map((h) => h.userId))) {
+      await ctx.owner.staffConflict.create({ data: { userId: uid, orgId: org.id, kind: 'other', declaredBy: uid } });
+    }
+    const p = await proposeSuspend(org.id);
+    expect(p.body.status).toBe('external_review_required');
+    // COSMY appoints a temporary Independent Reviewer (§5.7); before the hourly refresh records eligibility, they cannot open it.
+    const appointed = await newStaff(ctx, ['independent_reviewer'], 'svc8app');
+    expect((await http(ctx).get(`/api/v1/admin/actions/${p.body.id}`).set(bearer(appointed))).status).toBe(404);
+    const svc = ctx.app.get(AdminActionsService);
+    await svc.runEscalation(new Date(Date.now() + 3600_000));
+    const a = await ctx.owner.adminAction.findUniqueOrThrow({ where: { id: p.body.id } });
+    expect(a.eligibleApproverIds).toContain(appointed.userId);
+    expect(ctx.mail.captured.some((m) => m.template === 'admin_action_assigned' && m.data.action_id === p.body.id && m.to === appointed.email)).toBe(true);
+    expect((await http(ctx).get(`/api/v1/admin/actions/${p.body.id}`).set(bearer(appointed))).status).toBe(200);
+    // A second refresh does not notify again.
+    const before = ctx.mail.captured.filter((m) => m.template === 'admin_action_assigned' && m.data.action_id === p.body.id).length;
+    await svc.runEscalation(new Date(Date.now() + 2 * 3600_000));
+    expect(ctx.mail.captured.filter((m) => m.template === 'admin_action_assigned' && m.data.action_id === p.body.id).length).toBe(before);
   });
 });

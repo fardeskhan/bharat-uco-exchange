@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { APP_CONFIG, AppConfig } from './config';
-import { ALLOW_UNVERIFIED_KEY, ORG_PERMISSION_KEY, PUBLIC_KEY, RATE_LIMIT_KEY, STAFF_KEY } from './decorators';
+import { ALLOW_UNVERIFIED_KEY, ORG_PERMISSION_KEY, PUBLIC_KEY, RATE_LIMIT_KEY, RateLimitBucket, STAFF_KEY } from './decorators';
 import { AppError, Errors } from './errors';
 import { PrismaService } from './prisma.service';
 import { RateLimitService } from './rate-limit.service';
@@ -21,10 +21,11 @@ export class IpRateLimitGuard implements CanActivate {
               @Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
-    const bucket = meta<string>(this.reflector, RATE_LIMIT_KEY, ctx);
+    const bucket = meta<RateLimitBucket>(this.reflector, RATE_LIMIT_KEY, ctx);
     if (!bucket) return true;
     const req = ctx.switchToHttp().getRequest<AppRequest>();
-    await this.limiter.hit(`ip:${bucket}:${clientIp(req)}`, this.config.RATE_LIMIT_AUTH_PER_MIN);
+    const limit = bucket === 'refresh' ? this.config.RATE_LIMIT_REFRESH_PER_MIN : this.config.RATE_LIMIT_AUTH_PER_MIN;
+    await this.limiter.hit(`ip:${bucket}:${clientIp(req)}`, limit);
     return true;
   }
 }
@@ -52,6 +53,11 @@ export class AuthGuard implements CanActivate {
     if (user.status !== 'active' && user.status !== 'pending_verification') throw Errors.unauthenticated();
     if (user.status === 'pending_verification' && !meta<boolean>(this.reflector, ALLOW_UNVERIFIED_KEY, ctx)) {
       throw new AppError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email address before doing this.');
+    }
+    // Initial password: only the routes that let the user secure the account (the same narrow set allowed before e-mail
+    // verification: sign-out, 2FA enrolment, own profile and sessions) and the password change itself.
+    if (user.passwordChangeRequired && !meta<boolean>(this.reflector, ALLOW_UNVERIFIED_KEY, ctx)) {
+      throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Set a new password before continuing.');
     }
     await this.limiter.hit(`user:${user.id}`, this.config.RATE_LIMIT_USER_PER_MIN);
 

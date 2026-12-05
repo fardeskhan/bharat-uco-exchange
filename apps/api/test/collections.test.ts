@@ -437,7 +437,7 @@ describe('M2 offline settlements (Category B: reported, never processed by COSMY
     const r = await report(aggOwner, agg.id, c.id, c.rid);
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ status: 'reported', payer_org_id: agg.id, payee_org_id: gen.id, reported_amount_paise: '225000', context: 'collection' });
-    expect(r.body.notice).toMatch(/COSMY does not process, hold or verify/);
+    expect(r.body.notice).toMatch(/COSMY Group does not process, hold or verify/);
     expect((await http(ctx).post(`${API}/settlements/${r.body.id}/confirm`).set(as(aggOwner, agg.id)).set(idem())).status).toBe(403);
     expect((await http(ctx).post(`${API}/settlements/${r.body.id}/confirm`).set(as(otherGenOwner, otherGen.id)).set(idem())).status).toBe(404);
     const ok = await http(ctx).post(`${API}/settlements/${r.body.id}/confirm`).set(as(genOwner, gen.id)).set(idem());

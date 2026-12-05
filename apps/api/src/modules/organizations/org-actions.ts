@@ -54,7 +54,7 @@ export class OrgActions implements OnModuleInit {
     this.registry.register<z.infer<typeof InternalUnit>>({
       type: 'org.set_internal_unit',
       targetType: 'organization',
-      description: 'Mark or unmark an org as a COSMY internal operating unit (CORP-01)',
+      description: 'Mark or unmark an org as a COSMY Group internal operating unit (CORP-01)',
       makerRoles: () => ['compliance', 'finance'],
       checkerRoles: ['super_admin', 'independent_reviewer'],
       parse: (p) => InternalUnit.parse(p),

@@ -86,7 +86,7 @@ export class OrgsService {
       const clash = await this.prisma.organization.count({
         where: { panHash, verificationStatus: { not: 'rejected' }, status: { not: 'closed' } },
       });
-      if (clash > 0) throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact COSMY support.');
+      if (clash > 0) throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact Bharat UCO Exchange support.');
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -122,10 +122,10 @@ export class OrgsService {
       });
     } catch (e) {
       if (isUniqueViolation(e, 'pan_hash')) {
-        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact COSMY support.');
+        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN already exists. Contact Bharat UCO Exchange support.');
       }
       if (isUniqueViolation(e, 'gstin')) {
-        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this GSTIN already exists. Contact COSMY support.');
+        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this GSTIN already exists. Contact Bharat UCO Exchange support.');
       }
       throw e;
     }
@@ -165,7 +165,7 @@ export class OrgsService {
       });
     } catch (e) {
       if (isUniqueViolation(e, 'pan_hash') || isUniqueViolation(e, 'gstin')) {
-        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN or GSTIN already exists. Contact COSMY support.');
+        throw Errors.conflict('DUPLICATE_IDENTITY', 'An organization with this PAN or GSTIN already exists. Contact Bharat UCO Exchange support.');
       }
       throw e;
     }
@@ -182,6 +182,22 @@ export class OrgsService {
     // user_id lets the owner pick an agent when scheduling a pickup (UAT-05); this list is owner-only (org:manage).
     return rows.map((m) => ({ id: m.id, user_id: m.userId, role: code.get(m.roleId), status: m.status,
       name: m.user?.name ?? null, email: m.user?.email ?? m.invitedEmail, joined_at: m.joinedAt, invite_expires_at: m.inviteExpiresAt }));
+  }
+
+  /**
+   * SPEC-51: active collection agents of this org, for the scheduling picker. An agent is active when the membership has
+   * role collection_agent, status 'active' and no removal, is linked to a user (an unaccepted invitation is not), and that
+   * user account's status is 'active' (locked, suspended, closed and unverified accounts are excluded). Scheduling applies
+   * the same rule (collections.service assertAgent). Only user_id and name are returned: no email, no other members.
+   */
+  async listCollectionAgents(ctx: OrgContext) {
+    const rows = await this.prisma.organizationMember.findMany({
+      where: { orgId: ctx.orgId, roleId: ROLE_IDS.collection_agent, status: 'active', removedAt: null,
+        userId: { not: null }, user: { status: 'active' } },
+      include: { user: { select: { id: true, name: true } } },
+      orderBy: { joinedAt: 'asc' },
+    });
+    return rows.map((m) => ({ user_id: m.user!.id, name: m.user!.name }));
   }
 
   async invite(ctx: OrgContext, inviterId: string, email: string, role: Exclude<keyof typeof ROLE_IDS, 'org_owner'>, req: AppRequest) {

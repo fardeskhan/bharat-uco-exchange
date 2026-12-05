@@ -190,8 +190,9 @@ export const DEAL_QUALITY_LIFECYCLE = defineLifecycle({
   ],
 });
 
-// §11.15 Commission obligation (commission_obligations.status). All nine states (the DB CHECK lists them), but only the
-// transitions M4 performs (AD-1): invoicing, payment, waiver, write-off and post-accrual reversal are M5/M6.
+// §11.15 Commission obligation (commission_obligations.status). M4 performs accrue / repost / reverse_unaccrued; M5 adds the
+// invoicing, payment, waiver, write-off and reversal transitions. The status-changing pairs equal the whitelist in
+// commission_obligation_transition() (migration 20261202100000_m5_commission_finance), the only writer besides the posting function.
 export const COMMISSION_OBLIGATION_LIFECYCLE = defineLifecycle({
   entity: 'commission_obligation',
   table: 'commission_obligations',
@@ -201,12 +202,155 @@ export const COMMISSION_OBLIGATION_LIFECYCLE = defineLifecycle({
     { event: 'accrue', from: ['pending'], to: 'accrued', actor: 'Sys (determination posted; commission_post_entry)', audit: 'commission.accrued' },
     { event: 'repost', from: ['accrued'], to: 'accrued', actor: 'Sys (superseding determination: reversal + accrual)', audit: 'commission.adjusted' },
     { event: 'reverse_unaccrued', from: ['pending'], to: 'reversed', actor: 'Sys (deal cancelled, rejected or voided before accrual)', audit: 'commission.reversed' },
+    { event: 'add_to_draft', from: ['accrued'], to: 'invoiced', actor: 'Finance (draft invoice line)', audit: 'invoice.line_added' },
+    { event: 'release_draft', from: ['invoiced'], to: 'accrued', actor: 'Finance (line removed or draft discarded)', audit: 'invoice.line_removed' },
+    { event: 'issue', from: ['invoiced'], to: 'due', actor: 'Finance (invoice issued; B26 entity configured)', audit: 'invoice.issued' },
+    { event: 'cancel_invoice', from: ['due'], to: 'accrued', actor: 'Invoice cancellation (Finance maker, checker)', audit: 'invoice.cancelled' },
+    { event: 'part_pay', from: ['due', 'paid'], to: 'partially_paid', actor: 'Sys (allocation, or a reversal of one)', audit: 'commission.reopened' },
+    { event: 'pay', from: ['due', 'partially_paid'], to: 'paid', actor: 'Sys (balance reaches zero)', audit: 'commission.paid' },
+    { event: 'reopen', from: ['partially_paid', 'paid'], to: 'due', actor: 'Sys (allocation or payment reversed)', audit: 'commission.reopened' },
+    { event: 'write_off', from: ['due', 'partially_paid'], to: 'written_off', actor: 'Write-off (Finance maker, checker; Director above B9)', audit: 'commission.written_off' },
+    { event: 'reverse_write_off', from: ['written_off'], to: 'due', actor: 'Write-off reversal (maker-checker)', audit: 'commission.write_off_reversed' },
+    { event: 'reverse_write_off_part_paid', from: ['written_off'], to: 'partially_paid', actor: 'Write-off reversal (maker-checker)', audit: 'commission.write_off_reversed' },
+    { event: 'waive', from: ['pending', 'accrued', 'invoiced', 'due', 'partially_paid'], to: 'waived', actor: 'Waiver (Finance maker, checker; Director above B9)', audit: 'commission.waived' },
+    { event: 'reverse', from: ['accrued', 'invoiced', 'due', 'partially_paid', 'paid'], to: 'reversed', actor: 'Reversal (maker-checker; credit note if invoiced)', audit: 'commission.reversed' },
+  ],
+});
+
+// §11.16 Commission invoice (commission_invoices.status). Issued invoices are never edited or deleted (guard trigger): the
+// paid states follow the lines' IB and allocations; corrections are credit notes and supplementary lines.
+export const COMMISSION_INVOICE_LIFECYCLE = defineLifecycle({
+  entity: 'commission_invoice',
+  table: 'commission_invoices',
+  column: 'status',
+  states: ['draft', 'discarded', 'issued', 'partially_paid', 'paid', 'cancelled'] as const,
+  transitions: [
+    { event: 'discard', from: ['draft'], to: 'discarded', actor: 'Finance', audit: 'invoice.discarded' },
+    { event: 'issue', from: ['draft'], to: 'issued', actor: 'Finance (gapless number; B26 entity configured)', audit: 'invoice.issued' },
+    { event: 'part_pay', from: ['issued', 'paid'], to: 'partially_paid', actor: 'Sys (allocation, or a reversal of one)', audit: 'invoice.partially_paid' },
+    { event: 'pay', from: ['issued', 'partially_paid'], to: 'paid', actor: 'Sys (every line IB ≤ 0)', audit: 'invoice.paid' },
+    { event: 'reopen', from: ['partially_paid', 'paid'], to: 'issued', actor: 'Sys (allocations reversed)', audit: 'invoice.issued' },
+    { event: 'cancel', from: ['issued'], to: 'cancelled', actor: 'Finance maker, checker (no activity on the invoice)', audit: 'invoice.cancelled' },
+  ],
+});
+
+// §9.10 step 3 Commission payment receipt (commission_payments.status): the verifier is never the recorder (DB CHECK).
+export const COMMISSION_PAYMENT_LIFECYCLE = defineLifecycle({
+  entity: 'commission_payment',
+  table: 'commission_payments',
+  column: 'status',
+  states: ['recorded', 'verified', 'rejected', 'reversed'] as const,
+  transitions: [
+    { event: 'verify', from: ['recorded'], to: 'verified', actor: 'Finance, not the recorder', audit: 'payment.verified' },
+    { event: 'reject', from: ['recorded'], to: 'rejected', actor: 'Finance, not the recorder', audit: 'payment.rejected' },
+    { event: 'reverse', from: ['verified'], to: 'reversed', actor: 'Finance maker, checker (bounce or error; every allocation reversed)', audit: 'payment.reversed' },
+  ],
+});
+
+// §11.20 Credit refund (commission_credit_refunds.status). Approval does not move money; only "paid" posts the ledger entry.
+export const COMMISSION_CREDIT_REFUND_LIFECYCLE = defineLifecycle({
+  entity: 'commission_credit_refund',
+  table: 'commission_credit_refunds',
+  column: 'status',
+  states: ['requested', 'approved', 'rejected', 'paid', 'failed', 'cancelled'] as const,
+  transitions: [
+    { event: 'approve', from: ['requested'], to: 'approved', actor: 'Checker (maker excluded)', audit: 'credit_refund.approved' },
+    { event: 'reject', from: ['requested'], to: 'rejected', actor: 'Checker', audit: 'credit_refund.rejected' },
+    { event: 'mark_paid', from: ['approved'], to: 'paid', actor: 'Finance (bank reference)', audit: 'credit_refund.paid' },
+    { event: 'cancel', from: ['approved'], to: 'cancelled', actor: 'Finance maker, checker', audit: 'credit_refund.cancelled' },
+    { event: 'fail', from: ['paid'], to: 'failed', actor: 'Finance (returned by the bank; ledger entry reversed)', audit: 'credit_refund.failed' },
+  ],
+});
+
+// §11.18 Dispute (disputes.status). The status-changing pairs equal the whitelist in the disputes guard trigger (migration
+// 20261203100000_m6_disputes). Nothing moves on a deadline except resolved → closed after the B10 appeal window.
+export const DISPUTE_LIFECYCLE = defineLifecycle({
+  entity: 'dispute',
+  table: 'disputes',
+  column: 'status',
+  states: ['open', 'under_review', 'awaiting_party', 'determination_pending', 'resolved', 'appealed', 'closed', 'withdrawn'] as const,
+  transitions: [
+    { event: 'claim', from: ['open'], to: 'under_review', actor: 'Compliance / Finance (dispute:resolve)', audit: 'dispute.claimed' },
+    { event: 'request_info', from: ['under_review'], to: 'awaiting_party', actor: 'Reviewer (request-info, aggregator-notice)', audit: 'dispute.info_requested' },
+    { event: 'respond', from: ['awaiting_party'], to: 'under_review', actor: 'The party asked', audit: 'dispute.responded' },
+    { event: 'propose', from: ['under_review'], to: 'determination_pending', actor: 'Reviewer (maker), with evidence references', audit: 'dispute.determination_proposed' },
+    { event: 'return', from: ['determination_pending'], to: 'under_review', actor: 'Checker rejects the proposal', audit: 'dispute.proposal_returned' },
+    { event: 'resolve', from: ['determination_pending'], to: 'resolved', actor: 'Checker per §5.4 (effects in the same transaction)', audit: 'dispute.resolved' },
+    { event: 'appeal', from: ['resolved'], to: 'appealed', actor: 'A party, before the B10 deadline, once', audit: 'dispute.appealed' },
+    { event: 'close', from: ['resolved'], to: 'closed', actor: 'Sys (appeal window passed)', audit: 'dispute.closed' },
+    { event: 'decide_appeal', from: ['appealed'], to: 'closed', actor: 'Uninvolved Super Admin or Independent Reviewer', audit: 'dispute.appeal_decided' },
+    { event: 'close_by_agreement', from: ['open', 'under_review', 'awaiting_party'], to: 'closed', actor: 'Sys (SPEC-44 mutual agreement)', audit: 'dispute.closed_by_agreement' },
+    { event: 'withdraw', from: ['open', 'under_review', 'awaiting_party'], to: 'withdrawn', actor: 'Raiser', audit: 'dispute.withdrawn' },
+  ],
+});
+
+// §11.6 Academy enrollment. Status pairs equal the academy_enrollments guard trigger (migration 20261204100000_academy).
+export const ACADEMY_ENROLLMENT_LIFECYCLE = defineLifecycle({
+  entity: 'academy_enrollment',
+  table: 'academy_enrollments',
+  column: 'status',
+  states: ['pending_payment', 'active', 'completed', 'suspended', 'revoked', 'refunded', 'cancelled'] as const,
+  transitions: [
+    { event: 'activate', from: ['pending_payment'], to: 'active', actor: 'Sys (verified capture, or a free course)', audit: 'enrollment.activated' },
+    { event: 'cancel', from: ['pending_payment'], to: 'cancelled', actor: 'User / Sys (order expired)', audit: 'enrollment.cancelled' },
+    { event: 'complete', from: ['active'], to: 'completed', actor: 'Sys (required lessons + final assessment passed)', audit: 'enrollment.completed' },
+    { event: 'suspend', from: ['active', 'completed'], to: 'suspended', actor: 'Sys (dispute, refund approval) / Academy Admin (reason)', audit: 'enrollment.suspended' },
+    { event: 'reinstate_active', from: ['suspended'], to: 'active', actor: 'Academy Admin / Sys (status_before_suspension)', audit: 'enrollment.reinstated' },
+    { event: 'reinstate_completed', from: ['suspended'], to: 'completed', actor: 'Academy Admin / Sys (status_before_suspension)', audit: 'enrollment.reinstated' },
+    { event: 'refund', from: ['active', 'completed', 'suspended'], to: 'refunded', actor: 'Sys (full refund processed, or chargeback lost)', audit: 'enrollment.refunded' },
+    { event: 'revoke', from: ['active', 'completed', 'suspended'], to: 'revoked', actor: 'Maker-checker (fraud or policy breach)', audit: 'enrollment.revoked' },
+  ],
+});
+
+// §11.9 Certificate.
+export const ACADEMY_CERTIFICATE_LIFECYCLE = defineLifecycle({
+  entity: 'academy_certificate',
+  table: 'academy_certificates',
+  column: 'status',
+  states: ['valid', 'suspended', 'revoked'] as const,
+  transitions: [
+    { event: 'suspend', from: ['valid'], to: 'suspended', actor: 'Sys (with the enrollment) / Academy Admin (reason)', audit: 'certificate.suspended' },
+    { event: 'reinstate', from: ['suspended'], to: 'valid', actor: 'Sys / Academy Admin (reason)', audit: 'certificate.reinstated' },
+    { event: 'revoke', from: ['valid', 'suspended'], to: 'revoked', actor: 'Sys (processed full refund, lost chargeback) / maker-checker', audit: 'certificate.revoked' },
+  ],
+});
+
+// §11.4 Academy payment order.
+export const COURSE_PAYMENT_ORDER_LIFECYCLE = defineLifecycle({
+  entity: 'course_payment_order',
+  table: 'course_payment_orders',
+  column: 'status',
+  states: ['created', 'attempted', 'paid', 'failed', 'expired', 'mismatch_review'] as const,
+  transitions: [
+    { event: 'attempt', from: ['created'], to: 'attempted', actor: 'Sys (first gateway fact)', audit: 'payorder.attempted' },
+    { event: 'pay', from: ['created', 'attempted'], to: 'paid', actor: 'Sys (signature + fetch, or webhook + fetch)', audit: 'payorder.paid' },
+    { event: 'fail', from: ['attempted'], to: 'failed', actor: 'Sys (payment.failed confirmed by fetch)', audit: 'payorder.failed' },
+    { event: 'expire', from: ['created', 'attempted', 'failed'], to: 'expired', actor: 'Sys (job after 24 h)', audit: 'payorder.expired' },
+    { event: 'mismatch', from: ['created', 'attempted', 'failed'], to: 'mismatch_review', actor: 'Sys (amount, currency, order or purpose mismatch)', audit: 'payorder.mismatch' },
+    { event: 'resolve_mismatch', from: ['mismatch_review'], to: 'paid', actor: 'Finance maker + checker', audit: 'payorder.mismatch_resolved' },
+  ],
+});
+
+// §11.17 Academy refund.
+export const COURSE_PAYMENT_REFUND_LIFECYCLE = defineLifecycle({
+  entity: 'course_payment_refund',
+  table: 'course_payment_refunds',
+  column: 'status',
+  states: ['requested', 'approved', 'rejected', 'processing', 'processed', 'failed', 'cancelled'] as const,
+  transitions: [
+    { event: 'approve', from: ['requested'], to: 'approved', actor: 'Checker (≠ requester)', audit: 'refund.approved' },
+    { event: 'reject', from: ['requested'], to: 'rejected', actor: 'Checker', audit: 'refund.rejected' },
+    { event: 'dispatch', from: ['approved', 'failed'], to: 'processing', actor: 'Sys / Finance retry (refund id = idempotency key)', audit: 'refund.processing' },
+    { event: 'process', from: ['processing'], to: 'processed', actor: 'Sys (refund.processed confirmed by fetch)', audit: 'refund.processed' },
+    { event: 'fail', from: ['processing'], to: 'failed', actor: 'Sys (refund.failed confirmed by fetch)', audit: 'refund.failed' },
+    { event: 'cancel', from: ['approved', 'failed'], to: 'cancelled', actor: 'Finance maker + checker', audit: 'refund.cancelled' },
   ],
 });
 
 export const ALL_LIFECYCLES = [USER_LIFECYCLE, ORG_VERIFICATION_LIFECYCLE, ORG_STATUS_LIFECYCLE, ADMIN_ACTION_LIFECYCLE, CAPABILITY_LIFECYCLE,
   COLLECTION_LIFECYCLE, SETTLEMENT_LIFECYCLE, LOT_LIFECYCLE, OFFER_LIFECYCLE, DEAL_LIFECYCLE, DEAL_QUALITY_LIFECYCLE,
-  COMMISSION_OBLIGATION_LIFECYCLE];
+  COMMISSION_OBLIGATION_LIFECYCLE, COMMISSION_INVOICE_LIFECYCLE, COMMISSION_PAYMENT_LIFECYCLE, COMMISSION_CREDIT_REFUND_LIFECYCLE, DISPUTE_LIFECYCLE, ACADEMY_ENROLLMENT_LIFECYCLE, ACADEMY_CERTIFICATE_LIFECYCLE,
+  COURSE_PAYMENT_ORDER_LIFECYCLE, COURSE_PAYMENT_REFUND_LIFECYCLE];
 
 /** Status pairs (from → to, from ≠ to) a lifecycle allows; used to keep DB guard triggers aligned with the definitions. */
 export function statusChanges(lc: { transitions: readonly { from: readonly string[]; to: string }[] }): Set<string> {

@@ -53,6 +53,19 @@ export class AdminFilesController {
     return this.files.staffComplete(id, auth.userId, req);
   }
 
+  /** Finance: evidence of a received commission payment, uploaded before the payment is recorded (§9.9). */
+  @Post('commission/payment-evidence/upload-url') @Staff('finance:payments') @HttpCode(201)
+  financeUpload(@Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) {
+    const b = parseBody(StaffUploadBody.extend({ payer_org_id: zUuid }).strict(), body);
+    return this.files.financeEvidenceUploadUrl(b.payer_org_id, auth.userId, { mime: b.mime, size_bytes: b.size_bytes }, req);
+  }
+
+  @Post('commission/payment-evidence/:id/complete') @Staff('finance:payments') @HttpCode(200)
+  financeComplete(@Param('id') id: string, @Auth() auth: AuthContext, @Req() req: AppRequest) {
+    if (!zUuid.safeParse(id).success) throw Errors.notFound();
+    return this.files.financeEvidenceComplete(id, auth.userId, req);
+  }
+
   @Post('files/:id/view') @Staff('ops:read') @HttpCode(200)
   view(@Param('id') id: string, @Body() body: unknown, @Req() req: AppRequest) {
     if (!zUuid.safeParse(id).success) throw Errors.notFound();

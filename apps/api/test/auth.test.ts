@@ -5,6 +5,58 @@ let ctx: TestCtx;
 beforeAll(async () => { ctx = await startApp(); });
 afterAll(async () => { await ctx.close(); });
 
+describe('Forced password change for an account provisioned with an initial password (§16.5)', () => {
+  it('only securing routes work until the password is changed; the change re-checks the old one, revokes other sessions and is audited', async () => {
+    const email = await register(ctx, uniqueEmail('forced'));
+    const other = await login(ctx, email); // a second device, signed in before the change
+    const s = await login(ctx, email);
+    const user = await ctx.owner.user.update({ where: { email }, data: { passwordChangeRequired: true } });
+    const get = (p: string, t = s.token) => http(ctx).get(`/api/v1${p}`).set({ Authorization: `Bearer ${t}` });
+    const post = (p: string, body: object, t = s.token) => http(ctx).post(`/api/v1${p}`).set({ Authorization: `Bearer ${t}` }).set('x-test-client-ip', ip()).send(body);
+    expect((await get('/me')).body.password_change_required).toBe(true);
+    expect((await get('/me/sessions')).status).toBe(200);
+    const blocked = await get('/academy/enrollments');
+    expect([blocked.status, blocked.body.error.code]).toEqual([403, 'PASSWORD_CHANGE_REQUIRED']);
+    expect((await post('/auth/password/change', { current_password: 'not-the-password-1', new_password: 'a-brand-new-pass-77' })).body.error.code).toBe('INVALID_CREDENTIALS');
+    expect((await post('/auth/password/change', { current_password: PASSWORD, new_password: PASSWORD })).status).toBe(400);
+    expect((await post('/auth/password/change', { current_password: PASSWORD, new_password: 'short' })).status).toBe(400);
+    const ok = await post('/auth/password/change', { current_password: PASSWORD, new_password: 'a-brand-new-pass-77' });
+    expect([ok.status, ok.body.changed]).toEqual([200, true]);
+    expect((await get('/me')).body.password_change_required).toBe(false);
+    expect((await get('/academy/enrollments')).status).toBe(200); // this session continues
+    expect((await get('/me', other.token)).status).toBe(401); // the other device is signed out
+    await expect(login(ctx, email)).rejects.toThrow(/login failed 401/);
+    expect((await login(ctx, email, 'a-brand-new-pass-77')).token).toBeTruthy();
+    expect(await ctx.owner.auditLog.count({ where: { action: 'user.password_changed', resourceId: user.id } })).toBe(1);
+    expect(ctx.mail.lastTo(email, 'password_changed')).toBeDefined();
+  });
+});
+
+describe('Phase 8: the settings page signs out one other device', () => {
+  it('DELETE /me/sessions/:familyId revokes only that session family, is audited, and cannot touch another user\'s session', async () => {
+    const email = await register(ctx, uniqueEmail('sessrev'));
+    const phone = await login(ctx, email);
+    const laptop = await login(ctx, email);
+    const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+    const list = (await http(ctx).get('/api/v1/me/sessions').set(auth(laptop.token))).body as { id: string }[];
+    expect(list.length).toBeGreaterThanOrEqual(2);
+    const phoneFamily = (await ctx.owner.userSession.findMany({ where: { user: { email } }, orderBy: { createdAt: 'asc' } }))[0]!.familyId;
+    expect(list.map((s) => s.id)).toContain(phoneFamily);
+    const other = await login(ctx, await register(ctx, uniqueEmail('sessoth')));
+    expect((await http(ctx).delete(`/api/v1/me/sessions/${phoneFamily}`).set(auth(other.token))).status).toBe(404);
+    const r = await http(ctx).delete(`/api/v1/me/sessions/${phoneFamily}`).set(auth(laptop.token));
+    expect([r.status, r.body.status]).toEqual([200, 'revoked']);
+    expect((await http(ctx).get('/api/v1/me').set(auth(phone.token))).status).toBe(401);
+    expect((await http(ctx).get('/api/v1/me').set(auth(laptop.token))).status).toBe(200);
+    expect((await http(ctx).delete(`/api/v1/me/sessions/${phoneFamily}`).set(auth(laptop.token))).status).toBe(404); // already revoked
+    expect(await ctx.owner.auditLog.count({ where: { action: 'session.revoked', resourceId: phoneFamily } })).toBe(1);
+  });
+
+  it('GET /auth/health answers without a session', async () => {
+    expect((await http(ctx).get('/api/v1/auth/health')).body).toEqual({ status: 'ok' });
+  });
+});
+
 describe('Authentication (v3.2 §11.1, §13.2, §16.5)', () => {
   it('F-01: registering an existing email gives the same generic response, no second account, email to the owner', async () => {
     const email = await register(ctx);
@@ -55,6 +107,10 @@ describe('Authentication (v3.2 §11.1, §13.2, §16.5)', () => {
   it('S-12: auth endpoints are rate-limited per IP (10/min) → 429', async () => {
     const fixedIp = ip();
     const statuses: number[] = [];
+    // The limiter uses fixed one-minute windows; start clear of a window boundary so the 12 requests share one window
+    // (otherwise the count legitimately restarts mid-test, which made this test flaky in CI). The limiter is unchanged.
+    const toBoundary = 60_000 - (Date.now() % 60_000);
+    if (toBoundary < 10_000) await new Promise((r) => setTimeout(r, toBoundary + 100));
     for (let i = 0; i < 12; i++) {
       const r = await http(ctx).post('/api/v1/auth/login').set('x-test-client-ip', fixedIp)
         .send({ email: uniqueEmail('nobody'), password: 'whatever-123456' });

@@ -17,7 +17,9 @@ export const OrgPermission = (permission: string | null) => SetMetadata(ORG_PERM
 /** Platform staff only: active platform role + 2FA-verified session; optional permission (§13.1, §16.6). */
 export const Staff = (permission?: string) => SetMetadata(STAFF_KEY, { permission: permission ?? null });
 /** Per-IP rate limit bucket (e.g. auth endpoints 10/min/IP, §16.7). */
-export const RateLimit = (bucket: 'auth') => SetMetadata(RATE_LIMIT_KEY, bucket);
+/** Per-IP bucket: 'auth' (sign-in, registration, password reset, MFA) or 'refresh' (session renewal, its own limit; D6). */
+export type RateLimitBucket = 'auth' | 'refresh';
+export const RateLimit = (bucket: RateLimitBucket) => SetMetadata(RATE_LIMIT_KEY, bucket);
 /** Requires an Idempotency-Key header (§13.1 "Idem"). */
 export const Idempotent = () => SetMetadata(IDEMPOTENT_KEY, true);
 

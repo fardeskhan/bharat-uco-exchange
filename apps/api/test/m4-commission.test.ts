@@ -71,6 +71,12 @@ describe('Commission rules: fail closed, maker-checker activation (AD-2, SPEC-35
 
   it('Finance proposes; the maker, another Finance user and Compliance cannot approve; a Super Admin activates it', async () => {
     expect((await propose(testRule(), compliance)).status).toBe(403); // not a §5.4 maker
+    // SVC-12 follow-up (§13.12 line 1798, §5.8 line 467): only Finance holds finance:commission; a Super Admin cannot propose,
+    // and nothing is created.
+    const before = await ctx.owner.commissionRule.count();
+    const saTry = await propose(testRule(), sa);
+    expect([saTry.status, saTry.body.error.code]).toEqual([403, 'FORBIDDEN']);
+    expect(await ctx.owner.commissionRule.count()).toBe(before);
     const p = await propose(testRule({ side: 'seller' }));
     expect(p.status).toBe(202);
     expect(p.body.action_type).toBe('commission.rule_activate');
@@ -95,7 +101,8 @@ describe('Commission rules: fail closed, maker-checker activation (AD-2, SPEC-35
     const p = await propose(testRule());
     expect((await approve(p.body.id, ir)).status).toBe(200);
     const rejectMe = await propose(testRule({ scope: 'org', org_id: w.outsider.id, side: 'seller', rate_bps: 9999 }));
-    const rj = await http(ctx).post(`${API}/admin/actions/${rejectMe.body.id}/reject`).set(bearer(sa)).send({ reason: 'Synthetic: not validated' });
+    const rj = await http(ctx).post(`${API}/admin/actions/${rejectMe.body.id}/reject`).set(bearer(sa))
+      .send({ reason: 'Synthetic: not validated', ...(await reauth(sa)) });
     expect(rj.status).toBe(200);
     expect((await ctx.owner.commissionRule.findUniqueOrThrow({ where: { id: rejectMe.body.target_id } })).status).toBe('draft');
     expect((await rules.resolve('seller', w.outsider.id, new Date(Date.now() + 60_000))).rateBps).toBe(100); // the default, not 9999

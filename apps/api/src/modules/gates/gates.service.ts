@@ -11,7 +11,7 @@ export type Gate = 'G0' | 'G1' | 'G2' | 'G3';
 // Required checklist items per gate (v3.2 §3.5). Every item must be marked met with an evidence reference.
 export const GATE_ITEMS: Record<Gate, { code: string; text: string }[]> = {
   G0: [
-    { code: 'BASELINE_APPROVED', text: 'COSMY formally approves the v3.2 baseline, or records amendments' },
+    { code: 'BASELINE_APPROVED', text: 'COSMY Group formally approves the v3.2 baseline, or records amendments' },
     { code: 'G0_DECISIONS', text: 'B1, B5, B6, B7 (rule), B9 (model), B10, B13, B16, B17 (roles), B18, B23, B24, B25, B27 approved' },
     { code: 'P06_P07', text: 'P-06 and P-07 approved' },
     { code: 'CORP02_DRAFT', text: 'CORP-02 conflict-of-interest policy adopted in draft' },
@@ -39,7 +39,7 @@ export const GATE_ITEMS: Record<Gate, { code: string; text: string }[]> = {
     { code: 'MAKER_CHECKER_ACTIVE', text: 'Staff roles and maker-checker assignments active and tested' },
     { code: 'SECURITY_RESTORE', text: 'Security, cross-tenant and integrity tests green; backup restore drill passed' },
     { code: 'ZERO_P0', text: 'Zero open P0 defects' },
-    { code: 'UAT_SIGNOFF', text: 'COSMY signs UAT and the production go/no-go' },
+    { code: 'UAT_SIGNOFF', text: 'COSMY Group signs UAT and the production go/no-go' },
   ],
   G3: [
     { code: 'G3_DECISIONS', text: 'B11, B12 and B21 resolved' },
@@ -49,7 +49,7 @@ export const GATE_ITEMS: Record<Gate, { code: string; text: string }[]> = {
     { code: 'MERCHANT_WEBHOOK', text: 'Razorpay merchant activation for the selling entity and webhook verification complete' },
     { code: 'TEST_MODE_TESTS', text: 'Test-mode payment, refund, replay, duplicate-webhook and reconciliation tests pass' },
     { code: 'LIVE_TEST_TXN', text: 'Any live test transaction authorised, reconciled and refunded as planned' },
-    { code: 'RELEASE_B_SIGNOFF', text: 'COSMY signs Release B go-live' },
+    { code: 'RELEASE_B_SIGNOFF', text: 'COSMY Group signs Release B go-live' },
   ],
 };
 

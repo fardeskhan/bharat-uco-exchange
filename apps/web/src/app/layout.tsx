@@ -1,31 +1,30 @@
 import type { Metadata, Viewport } from 'next';
-import Link from 'next/link';
+import { ToastProvider } from '@/components/ds/toast';
+import { ShellSwitch } from '@/components/shell';
+import { SessionProvider } from '@/lib/session';
 import './globals.css';
 
+// Product: Bharat UCO Exchange. Legal entity and operator: COSMY Group.
 export const metadata: Metadata = {
-  title: 'COSMY UCO Exchange',
-  description: 'Controlled B2B platform for used cooking oil collection, inventory and deals.',
+  title: { default: 'Bharat UCO Exchange', template: '%s | Bharat UCO Exchange' },
+  applicationName: 'Bharat UCO Exchange',
+  description: 'Bharat UCO Exchange, operated by COSMY Group: a controlled B2B platform for used cooking oil collection, inventory and deals.',
+  openGraph: { siteName: 'Bharat UCO Exchange', title: 'Bharat UCO Exchange' },
 };
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
+// Signed-in pages render inside the app shell (sidebar and top bar); the public pages (landing, sign-in,
+// registration, email verification, invitations) bring their own layout. See components/shell.tsx.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <header className="border-b" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-          <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-            <Link href="/" className="font-bold" style={{ color: 'var(--brand)' }}>COSMY UCO Exchange</Link>
-            <nav className="flex gap-4 text-sm">
-              <Link href="/login">Sign in</Link>
-              <Link href="/register">Register</Link>
-            </nav>
-          </div>
-        </header>
-        <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
-        <footer className="mx-auto max-w-5xl px-4 pb-8 text-xs muted">
-          Pilot environment. Synthetic data only until COSMY signs gate G1.
-        </footer>
+        <SessionProvider>
+          <ToastProvider>
+            <ShellSwitch>{children}</ShellSwitch>
+          </ToastProvider>
+        </SessionProvider>
       </body>
     </html>
   );

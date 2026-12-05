@@ -184,14 +184,18 @@ describe('commission ledger 🔒 and obligations (AD-1, §9.8, §9.12, §11.15, 
     expect(rows[1].taxTreatment).toEqual(rows[0].taxTreatment); // §9.8: a reversal keeps the treatment of what it reverses
   });
 
-  it('M5 entry types, foreign determinations and closed obligations are refused by the posting function', async () => {
+  it('M5 entry types without their document or approved action, foreign determinations and closed obligations are refused by the posting function', async () => {
     const { deal } = await receivedDeal();
     const other = await receivedDeal();
     const foreign = await det(ctx.appDb, other.deal.id);
     const o = await obligation(deal.id, 'seller', w.seller.id);
-    for (const t of ['payment', 'waiver', 'invoice_gst', 'adjustment', 'write_off']) {
-      await expect(postEntry(ctx.appDb, o.id, t, -1n, {})).rejects.toThrow(/ENTRY_TYPE_NOT_AVAILABLE/);
+    // Since M5 these entry types exist, but only with their allocation, invoice line or maker-checker action (§9.8, §12 authority).
+    const refusals: Record<string, RegExp> = { payment: /ALLOCATION_MISMATCH/, waiver: /INVALID_WAIVER/, invoice_gst: /INVALID_GST_ENTRY/,
+      adjustment: /INVALID_ADJUSTMENT/, write_off: /INVALID_WRITE_OFF/ };
+    for (const [t, code] of Object.entries(refusals)) {
+      await expect(postEntry(ctx.appDb, o.id, t, -1n, {})).rejects.toThrow(code);
     }
+    expect(await ctx.owner.commissionLedgerEntry.count({ where: { obligationId: o.id } })).toBe(0);
     await expect(postEntry(ctx.appDb, o.id, 'accrual', 100n, { determination_id: foreign.id })).rejects.toThrow(/DETERMINATION_MISMATCH/);
     await expect(postEntry(ctx.appDb, o.id, 'accrual', 0n, { determination_id: foreign.id })).rejects.toThrow(/INVALID_AMOUNT/);
     await ctx.appDb.commissionObligation.update({ where: { id: o.id }, data: { status: 'reversed' } }); // cancelled before accrual

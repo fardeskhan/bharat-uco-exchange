@@ -76,6 +76,13 @@ export class OrgsController {
     return this.orgs.listMembers(org);
   }
 
+  // SPEC-51: the agent picker for scheduling. Narrower than /members (no email, no other roles), so staff with
+  // collection:manage can use it while /members stays owner-only.
+  @Get(':orgId/collection-agents') @OrgPermission('collection:manage')
+  collectionAgents(@Org() org: OrgContext) {
+    return this.orgs.listCollectionAgents(org);
+  }
+
   @Post(':orgId/members') @OrgPermission('org:manage') @HttpCode(201)
   invite(@Body() body: unknown, @Org() org: OrgContext, @Auth() auth: AuthContext, @Req() req: AppRequest) {
     const b = parseBody(InviteBody, body);

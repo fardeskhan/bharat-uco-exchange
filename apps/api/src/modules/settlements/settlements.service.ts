@@ -10,12 +10,13 @@ import { PrismaService, Tx } from '../../platform/prisma.service';
 import type { AppRequest, AuthContext, OrgContext } from '../../platform/request';
 import { parseBody, zUuid } from '../../platform/validation';
 import { CollectionsService } from '../collections/collections.service';
+import { DealFulfilmentService } from '../dealpass/deal-fulfilment.service';
 
 type SState = (typeof SETTLEMENT_LIFECYCLE.states)[number];
 type SEvent = 'confirm' | 'contest' | 'withdraw';
 
 /** Shown with every settlement record (§7.1, §11.14): Category B is offline and never verified by COSMY. */
-export const SETTLEMENT_NOTICE = 'Reported by the parties. COSMY does not process, hold or verify these funds.';
+export const SETTLEMENT_NOTICE = 'Reported by the parties. COSMY Group does not process, hold or verify these funds.';
 const ONE_SIDED_FLAG_DAYS = 7; // TM-D7
 
 export interface ReportInput {
@@ -33,7 +34,8 @@ export interface ReportInput {
  */
 @Injectable()
 export class SettlementsService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly collections: CollectionsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly collections: CollectionsService,
+              private readonly dealFulfilment: DealFulfilmentService) {}
 
   view(s: OfflineSettlementRecord) {
     return { id: s.id, context: s.context, collection_record_id: s.collectionRecordId, deal_id: s.dealId, payer_org_id: s.payerOrgId,
@@ -124,6 +126,7 @@ export class SettlementsService {
       const u = await tx.offlineSettlementRecord.update({ where: { id }, data: { status: t.to, counterpartyUserId: userId, counterpartyActedAt: new Date() } });
       await this.audit.write(tx, { action: t.audit, resourceType: 'offline_settlement_record', resourceId: id, before: { status: s.status },
         after: { status: t.to } }, req);
+      if (u.context === 'deal' && u.dealId) await this.refreshDealStatus(tx, u.dealId, req);
       return this.view(u);
     });
   }
@@ -142,6 +145,7 @@ export class SettlementsService {
         counterpartyUserId: userId, counterpartyActedAt: new Date(), disputeId: d.id } });
       await this.audit.write(tx, { action: t.audit, resourceType: 'offline_settlement_record', resourceId: id, before: { status: s.status },
         after: { status: t.to, counter_reported_amount_paise: counter, dispute_id: d.id }, reason: input.note }, req);
+      if (u.context === 'deal' && u.dealId) await this.refreshDealStatus(tx, u.dealId, req);
       return this.view(u);
     });
   }
@@ -155,8 +159,76 @@ export class SettlementsService {
       const u = await tx.offlineSettlementRecord.update({ where: { id }, data: { status: t.to } });
       await this.audit.write(tx, { action: t.audit, resourceType: 'offline_settlement_record', resourceId: id, before: { status: s.status },
         after: { status: t.to } }, req);
+      if (u.context === 'deal' && u.dealId) await this.refreshDealStatus(tx, u.dealId, req);
       return this.view(u);
     });
+  }
+
+  // ───────── deal context (M4 Increment 2; §4.3 step 8, §9.2, §11.14, §13.9) ─────────
+
+  /**
+   * POST /deals/{id}/settlements — a party reports a buyer → seller payment (or a seller → buyer refund, §9.6) made directly between
+   * them. It never touches commission (§9.2 rule 2). The deal's settlement_status is derived from its records after each change.
+   */
+  async reportDeal(ctx: OrgContext, userId: string, dealId: string, input: ReportInput & { payer: 'buyer' | 'seller' }, req: AppRequest) {
+    const amount = BigInt(input.amount_paise);
+    if (amount <= 0n) throw Errors.business('INVALID_AMOUNT', 'The amount must be more than 0.');
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM deal_passes WHERE id = ${dealId}::uuid FOR UPDATE`;
+      if (rows.length === 0) throw Errors.notFound();
+      const deal = await tx.dealPass.findUniqueOrThrow({ where: { id: dealId } });
+      if (deal.buyerOrgId !== ctx.orgId && deal.sellerOrgId !== ctx.orgId) throw Errors.notFound();
+      if (!deal.acceptedAt) throw new AppError(409, 'INVALID_STATE_TRANSITION', 'Settlements can be reported once both parties have accepted the deal.');
+      if (input.evidence_file_id) {
+        const f = await tx.file.findFirst({ where: { id: input.evidence_file_id, orgId: ctx.orgId, purpose: 'evidence', uploadStatus: 'verified' } });
+        if (!f) throw Errors.notFound();
+      }
+      const payer = input.payer === 'buyer' ? deal.buyerOrgId : deal.sellerOrgId;
+      const payee = input.payer === 'buyer' ? deal.sellerOrgId : deal.buyerOrgId;
+      const s = await tx.offlineSettlementRecord.create({ data: { context: 'deal', dealId, payerOrgId: payer, payeeOrgId: payee,
+        reportedAmountPaise: amount, method: input.method, referenceNo: input.reference_no ?? null, settledOn: new Date(input.settled_on),
+        reportedByOrgId: ctx.orgId, reportedByUserId: userId, evidenceFileId: input.evidence_file_id ?? null } });
+      await this.audit.write(tx, { action: 'settlement.reported', resourceType: 'offline_settlement_record', resourceId: s.id,
+        after: { context: 'deal', deal_id: dealId, amount_paise: amount, method: input.method, payer: input.payer, reported_by_org_id: ctx.orgId } }, req);
+      if (input.reference_no) {
+        const dup = await tx.offlineSettlementRecord.count({ where: { payerOrgId: payer, referenceNo: input.reference_no, id: { not: s.id } } });
+        if (dup > 0) {
+          await raiseFlag(tx, this.audit, { ruleCode: 'settlement_duplicate_reference', severity: 'medium', resourceType: 'offline_settlement_record',
+            resourceId: s.id, orgId: payer, details: { reference_no: input.reference_no, others: dup } }, req);
+        }
+      }
+      await this.refreshDealStatus(tx, dealId, req);
+      return this.view(s);
+    });
+  }
+
+  async assertDealParty(ctx: OrgContext, dealId: string): Promise<void> {
+    const deal = await this.prisma.dealPass.findUnique({ where: { id: dealId }, select: { buyerOrgId: true, sellerOrgId: true } });
+    if (!deal || (deal.buyerOrgId !== ctx.orgId && deal.sellerOrgId !== ctx.orgId)) throw Errors.notFound();
+  }
+
+  async listForDeal(ctx: OrgContext, dealId: string) {
+    const deal = await this.prisma.dealPass.findUnique({ where: { id: dealId } });
+    if (!deal || (deal.buyerOrgId !== ctx.orgId && deal.sellerOrgId !== ctx.orgId)) throw Errors.notFound();
+    const rows = await this.prisma.offlineSettlementRecord.findMany({ where: { context: 'deal', dealId }, orderBy: { createdAt: 'asc' } });
+    return { deal_id: dealId, settlement_status: deal.settlementStatus, notice: SETTLEMENT_NOTICE, records: rows.map((s) => this.view(s)) };
+  }
+
+  /**
+   * §11.13 derived settlement_status from the deal's non-voided records: none → not_reported; any contested → contested;
+   * all confirmed → confirmed; some confirmed → partially_confirmed; otherwise reported. Under B27 = require a confirmation may
+   * complete the deal (§9.7 (f)); under decouple it never affects the deal.
+   */
+  private async refreshDealStatus(tx: Tx, dealId: string, req?: AppRequest) {
+    const recs = await tx.offlineSettlementRecord.findMany({ where: { context: 'deal', dealId, status: { not: 'voided' } }, select: { status: true } });
+    const st = recs.length === 0 ? 'not_reported' : recs.some((r) => r.status === 'contested') ? 'contested'
+      : recs.every((r) => r.status === 'confirmed') ? 'confirmed' : recs.some((r) => r.status === 'confirmed') ? 'partially_confirmed' : 'reported';
+    const deal = await tx.dealPass.findUniqueOrThrow({ where: { id: dealId } });
+    if (deal.settlementStatus === st) return;
+    await tx.dealPass.update({ where: { id: dealId }, data: { settlementStatus: st } });
+    await this.audit.write(tx, { action: 'deal.settlement_status_changed', resourceType: 'deal', resourceId: dealId,
+      before: { settlement_status: deal.settlementStatus }, after: { settlement_status: st } }, req);
+    if (st === 'confirmed') await this.dealFulfilment.tryComplete(tx, dealId, new Date(), req);
   }
 
   /** TM-D7: one-sided claims older than 7 days are flagged for reviewers. Never auto-confirmed. */
@@ -198,6 +270,26 @@ export class CollectionSettlementsController {
   @Get(':id/records/:rid/settlements') @OrgPermission(null)
   list(@Org() org: OrgContext, @Param('id') id: string, @Param('rid') rid: string) {
     return this.svc.listForRecord(org, uuid(id), uuid(rid));
+  }
+}
+
+const DealReportBody = ReportBody.extend({ payer: z.enum(['buyer', 'seller']).default('buyer') }).strict();
+
+// §13.9 /deals/{id}/settlements (Category B: offline, between the parties; COSMY never processes, holds or verifies these funds).
+@Controller('deals')
+export class DealSettlementsController {
+  constructor(private readonly svc: SettlementsService) {}
+
+  @Post(':id/settlements') @OrgPermission('settlement:report') @Idempotent() @HttpCode(201)
+  async report(@Org() org: OrgContext, @Auth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown, @Req() req: AppRequest) {
+    // Party first, then the body: a non-party always gets 404 (SPEC-03).
+    await this.svc.assertDealParty(org, uuid(id));
+    return this.svc.reportDeal(org, auth.userId, id, parseBody(DealReportBody, body), req);
+  }
+
+  @Get(':id/settlements') @OrgPermission(null)
+  list(@Org() org: OrgContext, @Param('id') id: string) {
+    return this.svc.listForDeal(org, uuid(id));
   }
 }
 

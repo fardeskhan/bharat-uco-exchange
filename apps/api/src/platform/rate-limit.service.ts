@@ -14,6 +14,7 @@ export class RateLimitService {
       INSERT INTO rate_limit_buckets (key, window_start, count) VALUES (${key}, ${windowStart}, 1)
       ON CONFLICT (key, window_start) DO UPDATE SET count = rate_limit_buckets.count + 1
       RETURNING count`;
-    if ((rows[0]?.count ?? 0) > limit) throw Errors.rateLimited();
+    // Retry-After: seconds until this fixed window ends (at least 1).
+    if ((rows[0]?.count ?? 0) > limit) throw Errors.rateLimited(Math.max(1, Math.ceil((windowStart.getTime() + windowMs - Date.now()) / 1000)));
   }
 }

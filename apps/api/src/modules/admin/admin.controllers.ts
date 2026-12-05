@@ -14,7 +14,8 @@ import { AdminActionsService } from './actions/admin-actions.service';
 
 const Reason = z.string().trim().min(5).max(1000);
 const ApproveBody = z.object({ password: z.string().min(1).max(200), totp_code: z.string().regex(/^\d{6}$/) }).strict();
-const RejectBody = z.object({ reason: Reason }).strict();
+// SVC-09 (§13.12 "approve · /reject — Checker decision (2FA re-authentication)"): a rejection is a checker decision too.
+const RejectBody = z.object({ reason: Reason, password: z.string().min(1).max(200), totp_code: z.string().regex(/^\d{6}$/) }).strict();
 
 // ───────────── Maker-checker inbox and decisions (§13.12) ─────────────
 @Controller('admin/actions')
@@ -52,7 +53,8 @@ export class AdminActionsController {
   @Post(':id/reject') @Staff() @HttpCode(200)
   reject(@Param('id') id: string, @Body() body: unknown, @Auth() auth: AuthContext, @Req() req: AppRequest) {
     if (!zUuid.safeParse(id).success) throw Errors.notFound();
-    return this.actions.reject(id, auth.userId, parseBody(RejectBody, body).reason, req);
+    const b = parseBody(RejectBody, body);
+    return this.actions.reject(id, auth.userId, b.reason, { password: b.password, totp_code: b.totp_code }, req);
   }
 }
 

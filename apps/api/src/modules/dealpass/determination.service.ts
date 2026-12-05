@@ -9,7 +9,7 @@ import { CommissionService, RepostResult } from '../commission/commission.servic
 
 type DealStatus = (typeof DEAL_LIFECYCLE.states)[number];
 
-/** Methods M4 produces from party or system actions. Dispute-resolution methods arrive with M6 (maker-checker). */
+/** Methods M4 produces from party or system actions. Dispute-resolution methods are posted only by postResolution() (M6). */
 export const M4_METHODS = ['tolerance_rule', 'mutual_agreement', 'undisputed_minimum', 'price_adjustment'] as const;
 const M6_METHODS = ['dispute_resolution', 'appeal_outcome', 'return'];
 
@@ -62,14 +62,36 @@ export class DeterminationService {
 
   /** For callers that already hold a transaction (receipt, quantity confirm, amendment acceptance — Increment 2). */
   async postInTx(tx: Tx, dealId: string, expectedCurrentId: string | null, input: DeterminationInput, actorUserId: string | null,
-    req?: AppRequest): Promise<PostedDetermination> {
+    req?: AppRequest, opts: { withdrawsAppeal?: boolean } = {}): Promise<PostedDetermination> {
     const parsed = DeterminationPayload.safeParse(input);
     if (!parsed.success) throw Errors.validation(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
     const p = parsed.data;
     if (M6_METHODS.includes(p.method)) {
-      throw Errors.business('METHOD_NOT_AVAILABLE', `Determinations of method ${p.method} are made by a dispute resolution (M6).`);
+      throw Errors.business('METHOD_NOT_AVAILABLE', `Determinations of method ${p.method} are made by an approved dispute resolution.`);
     }
     if (!(M4_METHODS as readonly string[]).includes(p.method)) throw Errors.validation([{ path: 'method', message: 'Unknown method' }]);
+    // §9.4 step 3: a mutual agreement is the one party source allowed during an appeal, and only when the caller withdraws the
+    // appeal in the same transaction (§11.18 appealed → closed, appeal decision `withdrawn`).
+    const withdrawsAppeal = opts.withdrawsAppeal === true && p.method === 'mutual_agreement';
+    return this.core(tx, dealId, expectedCurrentId, p, actorUserId, req, { withdrawsAppeal });
+  }
+
+  /**
+   * M6: a determination executed by an approved dispute resolution or appeal decision (§9.4 sources 4–5, §11.18). Only called
+   * inside the admin action's approval transaction, with that action's id (the database requires it for these methods and allows
+   * one determination per action). `return` with final quantity 0 voids a quantity_final deal (§11.13 void_by_return).
+   */
+  async postResolution(tx: Tx, dealId: string, expectedCurrentId: string | null,
+    input: DeterminationInput & { method: 'dispute_resolution' | 'appeal_outcome' | 'return' }, adminActionId: string, actorUserId: string,
+    req?: AppRequest): Promise<PostedDetermination> {
+    const parsed = DeterminationPayload.safeParse(input);
+    if (!parsed.success) throw Errors.validation(parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+    if (!M6_METHODS.includes(parsed.data.method) || !parsed.data.dispute_id) throw Errors.validation([{ path: 'method', message: 'Resolution methods only, with the dispute' }]);
+    return this.core(tx, dealId, expectedCurrentId, parsed.data, actorUserId, req, { adminActionId, appealDecision: parsed.data.method === 'appeal_outcome' });
+  }
+
+  private async core(tx: Tx, dealId: string, expectedCurrentId: string | null, p: z.output<typeof DeterminationPayload>, actorUserId: string | null,
+    req: AppRequest | undefined, o: { adminActionId?: string; appealDecision?: boolean; withdrawsAppeal?: boolean }): Promise<PostedDetermination> {
 
     // 1. Lock the deal.
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM deal_passes WHERE id = ${dealId}::uuid FOR UPDATE`;
@@ -81,14 +103,17 @@ export class DeterminationService {
       throw new AppError(409, 'STALE_DETERMINATION', 'Another determination was posted for this deal. Reload and try again.');
     }
 
-    // 3. Appeal guard. A mutual agreement would close the appeal as withdrawn (§11.18) — that dispute transition is M6, so in
-    // this release an appealed dispute refuses every M4 source.
-    if (await tx.dispute.count({ where: { subjectType: 'deal', subjectId: dealId, status: 'appealed' } })) {
+    // 3. Appeal guard (§9.4 step 3). While an appeal is pending, only the appeal decision and a mutual agreement that withdraws the
+    // appeal in this same transaction (§11.18) may post; every other source is refused.
+    if (!o.appealDecision && !o.withdrawsAppeal && await tx.dispute.count({ where: { subjectType: 'deal', subjectId: dealId, status: 'appealed' } })) {
       throw Errors.business('APPEAL_PENDING', 'An appeal is pending on this deal.');
     }
 
-    // Status move (§11.13): received → quantity_final, or quantity_final → quantity_final (superseding).
-    const event = deal.status === 'quantity_final' ? 'supersede_determination' : 'determine';
+    // Status move (§11.13): received → quantity_final, quantity_final → quantity_final (superseding), or a return to zero →
+    // voided (void_by_return).
+    const voiding = p.method === 'return';
+    if (voiding && kg3(p.final_qty_kg) !== '0.000') throw Errors.validation([{ path: 'final_qty_kg', message: 'A return determination is 0 kg' }]);
+    const event = voiding ? 'void_by_return' : deal.status === 'quantity_final' ? 'supersede_determination' : 'determine';
     let to: DealStatus;
     let auditName: string;
     try {
@@ -125,7 +150,7 @@ export class DeterminationService {
       dealId, method: p.method, finalQtyKg: finalQty, dispatchedQtyKg: p.dispatched_qty_kg ? kg3(p.dispatched_qty_kg) : null,
       receivedQtyKg: p.received_qty_kg ? kg3(p.received_qty_kg) : null, basisVersionId: basis.id, pricePaisePerKg: basis.pricePaisePerKg,
       qualityOutcome: p.quality_outcome, isProvisional: p.method === 'undisputed_minimum', evidenceRefs: p.evidence_refs,
-      rationale: p.rationale, disputeId: p.dispute_id, supersedesId: expectedCurrentId, createdBy: actorUserId } });
+      rationale: p.rationale, disputeId: p.dispute_id, supersedesId: expectedCurrentId, createdBy: actorUserId, adminActionId: o.adminActionId ?? null } });
 
     // 5. Commission re-post on both sides, same transaction.
     const commission = await this.commission.repost(tx, dealId, { id: created.id, finalQtyKg: finalQty, pricePaisePerKg: basis.pricePaisePerKg }, req);

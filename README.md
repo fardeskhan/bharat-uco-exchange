@@ -4,7 +4,7 @@ B2B operating platform for used cooking oil (UCO) collection, aggregation, tradi
 
 **Legal entity:** COSMY Group  
 **Product:** Bharat UCO Exchange  
-**Legacy name:** COSMY UCO Exchange (UCOEX)
+**Legacy name:** COSMY UCO Exchange (UCOEX). Branding rules and the legacy identifiers that keep the old name: `docs/branding.md`.
 
 ## Repository status
 
@@ -26,8 +26,8 @@ The UCOEX application source was imported **with its full Git history** on 18 No
 - Organisation-level authorization; cross-organisation resource access must not disclose existence.
 - Financial ledgers are append-only; corrections use reversals or superseding entries.
 - Quantities use `NUMERIC(14,3)` kilograms; monetary amounts use integer paise.
-- COSMY does not hold, route, escrow, or wallet buyer-seller UCO settlement funds.
-- Separate financial flows: Academy gateway receipts, buyer-seller direct settlement, and COSMY commission.
+- COSMY Group does not hold, route, escrow, or wallet buyer-seller UCO settlement funds.
+- Separate financial flows: Academy gateway receipts, buyer-seller direct settlement, and COSMY Group commission.
 - DealPass contact reveal requires both organisation owners to accept the same current version/hash.
 - No automatic collection confirmation, reservation release, dispute decision, or rejection of late evidence.
 - Versioned/effective-dated settings require maker-checker.
@@ -82,7 +82,7 @@ node apps/api/dist/worker.js                        # background jobs (separate 
 pnpm --filter @ucoex/web build && pnpm --filter @ucoex/web start
 ```
 
-The first COSMY staff role must be bootstrapped locally (every later grant goes through maker-checker):
+The first COSMY Group staff role must be bootstrapped locally (every later grant goes through maker-checker):
 
 ```bash
 node database/scripts/bootstrap-staff.js <verified-user-email> super_admin

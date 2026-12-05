@@ -100,7 +100,57 @@ export class FilesService implements OnModuleInit {
     return { url, expires_in: GET_TTL_S };
   }
 
-  private async issueUpload(orgId: string, userId: string, bucket: Bucket, purposeCode: string, mime: string, sizeBytes: number, req: AppRequest) {
+  /**
+   * Finance uploads the evidence of a received commission payment (bank statement extract, remittance advice) before recording it
+   * (§9.9: "Finance records the payment with its evidence"). Stored in the evidence bucket under the payer org.
+   */
+  async financeEvidenceUploadUrl(payerOrgId: string, staffUserId: string, input: { mime: string; size_bytes: number }, req: AppRequest) {
+    if (!(await this.prisma.organization.count({ where: { id: payerOrgId } }))) throw Errors.notFound();
+    return this.issueUpload(payerOrgId, staffUserId, 'evidence', 'payment_evidence', input.mime, input.size_bytes, req);
+  }
+
+  async financeEvidenceComplete(fileId: string, staffUserId: string, req: AppRequest) {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, uploadedBy: staffUserId, purpose: 'payment_evidence' } });
+    if (!f) throw Errors.notFound();
+    return this.verify(f, req);
+  }
+
+  /** Release B: Academy Admin uploads course content (lesson PDFs, video files) into the private academy bucket (§8.1, B23). */
+  async academyUploadUrl(staffUserId: string, input: { mime: string; size_bytes: number }, req: AppRequest) {
+    return this.issueUpload(null, staffUserId, 'academy', 'academy_content', input.mime, input.size_bytes, req);
+  }
+
+  async academyComplete(fileId: string, staffUserId: string, req: AppRequest) {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, uploadedBy: staffUserId, purpose: 'academy_content' } });
+    if (!f) throw Errors.notFound();
+    return this.verify(f, req);
+  }
+
+  /** A 5-minute signed URL for a verified academy content file; the caller has already checked the enrollment (§8.1, §8.4). */
+  async academyContentUrl(fileId: string): Promise<{ url: string; expires_in: number }> {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, bucket: 'academy', purpose: 'academy_content', uploadStatus: 'verified' } });
+    if (!f) throw Errors.notFound();
+    return { url: await this.sign(f), expires_in: GET_TTL_S };
+  }
+
+  /**
+   * The bytes of a verified academy content file, for server-side processing (the PDF watermark, §8.4). The SHA-256 recorded at
+   * verification is checked again, so a changed object in storage is refused instead of being served.
+   */
+  async academyContentBytes(fileId: string): Promise<{ bytes: Buffer; mime: string }> {
+    const f = await this.prisma.file.findFirst({ where: { id: fileId, bucket: 'academy', purpose: 'academy_content', uploadStatus: 'verified' } });
+    if (!f) throw Errors.notFound();
+    const obj = await this.s3.send(new GetObjectCommand({ Bucket: this.bucketName('academy'), Key: f.objectKey }));
+    const parts: Buffer[] = [];
+    for await (const chunk of obj.Body as Readable) parts.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+    const bytes = Buffer.concat(parts);
+    if (createHash('sha256').update(bytes).digest('hex') !== f.sha256) {
+      throw new AppError(500, 'FILE_INTEGRITY', 'The stored content does not match its verified fingerprint.');
+    }
+    return { bytes, mime: f.mime };
+  }
+
+  private async issueUpload(orgId: string | null, userId: string, bucket: Bucket, purposeCode: string, mime: string, sizeBytes: number, req: AppRequest) {
     const input = { mime, size_bytes: sizeBytes, purpose: purposeCode };
     const purpose = { bucket };
     const ctx = { orgId };
@@ -111,7 +161,7 @@ export class FilesService implements OnModuleInit {
     }
     const id = randomUUID();
     // Object keys never contain user-supplied names (§16.10): {org_id}/{yyyy}/{uuid}.{ext} inside the purpose bucket.
-    const objectKey = `${ctx.orgId}/${new Date().getUTCFullYear()}/${id}.${type.ext}`;
+    const objectKey = `${ctx.orgId ?? 'cosmy'}/${new Date().getUTCFullYear()}/${id}.${type.ext}`;
     const file = await this.prisma.$transaction(async (tx) => {
       const f = await tx.file.create({ data: { id, orgId: ctx.orgId, bucket: purpose.bucket, objectKey, mime: input.mime,
         sizeBytes: input.size_bytes, uploadedBy: userId, purpose: input.purpose } });
