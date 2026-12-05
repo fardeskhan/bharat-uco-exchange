@@ -25,6 +25,10 @@ async function main() {
   for (const q of JOB_QUEUES) {
     if (!(await boss.getQueue(q))) await boss.createQueue(q, { name: q, policy: 'standard', retryLimit: 5, retryBackoff: true });
   }
+  // pg-boss's internal scheduling queue. The worker (app role, no DDL rights) would otherwise try to create it at start-up,
+  // fail with "permission denied for schema pgboss", and no scheduled (cron) job would ever be sent.
+  const SEND_IT = '__pgboss__send-it';
+  if (!(await boss.getQueue(SEND_IT))) await boss.createQueue(SEND_IT);
   const db = boss.getDb();
   await db.executeSql(`
     DO $$ BEGIN
